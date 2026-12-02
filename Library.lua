@@ -7704,6 +7704,7 @@ function Library:CreateWindow(WindowInfo)
     local IsDefaultSearchbarSize = WindowInfo.SearchbarSize == UDim2.fromScale(1, 1)
     local MainFrame
     local DividerLine
+    local TopBarLine
     local TitleHolder
     local WindowTitle
     local WindowIcon
@@ -7757,7 +7758,7 @@ function Library:CreateWindow(WindowInfo)
             })
         )
         Library:AddOutline(MainFrame)
-        local TopBarLine = Library:MakeLine(MainFrame, {
+        TopBarLine = Library:MakeLine(MainFrame, {
             Position = UDim2.fromOffset(InitialLeftWidth + 1, 48),
             Size = UDim2.new(1, -InitialLeftWidth - 1, 0, 1),
         })
