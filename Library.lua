@@ -10,7 +10,6 @@ local TextService: TextService = cloneref(game:GetService("TextService"))
 local Teams: Teams = cloneref(game:GetService("Teams"))
 local TweenService: TweenService = cloneref(game:GetService("TweenService"))
 local VirtualUser: VirtualUser = cloneref(game:GetService("VirtualUser"))
-local GuiService: GuiService = cloneref(game:GetService("GuiService"))
 local MarketplaceService: MarketplaceService = cloneref(game:GetService("MarketplaceService"))
 local UnpackFn = table.unpack or unpack
 local TextBoundsParams = Instance.new("GetTextBoundsParams")
@@ -19,7 +18,6 @@ TextBoundsParams.RichText = true
 local getgenv = getgenv or function()
     return shared
 end
-local setclipboard = setclipboard or nil
 local protectgui = protectgui or (syn and syn.protect_gui) or function() end
 local gethui = gethui or function()
     return CoreGui
@@ -67,7 +65,7 @@ local Library = {
     Dialogues = {},
     ActiveDialog = nil,
 
-    Corners = {},
+    Corners = setmetatable({}, { __mode = "v" }),
 
     ToggleKeybind = Enum.KeyCode.RightControl,
     TweenInfo = TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
@@ -144,7 +142,7 @@ local Library = {
     },
 
     Registry = {},
-    Scales = {},
+    Scales = setmetatable({}, { __mode = "v" }),
 
 }
 
@@ -958,21 +956,21 @@ local function UpdateWindowSearchState(Window, SearchText)
     end
 end
 
-function Library:AddToRegistry(Instance, Properties)
-    Library.Registry[Instance] = Properties
+function Library:AddToRegistry(Object, Properties)
+    Library.Registry[Object] = Properties
 end
 
-function Library:RemoveFromRegistry(Instance)
-    Library.Registry[Instance] = nil
+function Library:RemoveFromRegistry(Object)
+    Library.Registry[Object] = nil
 end
 
 function Library:UpdateColorsUsingRegistry()
-    for Instance, Properties in Library.Registry do
+    for Object, Properties in Library.Registry do
         for Property, Index in Properties do
             local SchemeValue = GetSchemeValue(Index)
 
             if SchemeValue or typeof(Index) == "function" then
-                Instance[Property] = SchemeValue or Index()
+                Object[Property] = SchemeValue or Index()
             end
         end
     end
@@ -1351,7 +1349,7 @@ function Library:DestroyNamedTaskLoop(Name)
         return
     end
     local active = Library.ActiveLoops[Name]
-    if typeof(active) == "thread" and coroutine.status(active) ~= "dead" then
+    if typeof(active) == "thread" and coroutine.status(active :: thread) ~= "dead" then
         if active ~= coroutine.running() then
             pcall(task.cancel, active)
         end
@@ -1371,6 +1369,132 @@ function Library:Thread(Name, Func, Enabled, ...)
     end
     Library:DestroyNamedTaskLoop(Name)
     return nil
+end
+
+function Library:RegisterFeature(Config)
+    assert(type(Config) == "table" and type(Config.Name) == "string" and Config.Name ~= "", "Feature Name required")
+
+    local name = Config.Name
+    local toggle = Config.Toggle
+    local option = Config.Option
+    local currentToken = 0
+    local active = false
+
+    local function makeContext(token)
+        return {
+            Name = name,
+            Token = token,
+            IsActive = function()
+                return not Library.Unloaded and currentToken == token and (not toggle or toggle.Value == true)
+            end,
+            Connect = function(signal, fn)
+                return Library:ConnectSignalGroup(name, signal, fn)
+            end,
+            Loop = function(fn)
+                return Library:CreateNamedTaskLoop(name, function()
+                    fn(makeContext(token))
+                end)
+            end,
+        }
+    end
+
+    local function disable()
+        currentToken += 1
+        local wasActive = active
+        active = false
+        Library:DisconnectSignalGroup(name)
+        Library:DestroyNamedTaskLoop(name)
+        if wasActive and type(Config.Stop) == "function" then
+            local ok, err = xpcall(Config.Stop, debug.traceback, makeContext(currentToken))
+            if not ok then
+                Library:WarnAsyncThrottled("FeatureStop:" .. name, err)
+            end
+        end
+    end
+
+    local function enable()
+        if Library.Unloaded then return end
+        disable()
+        currentToken += 1
+        active = true
+        local ctx = makeContext(currentToken)
+        if type(Config.Start) == "function" then
+            local ok, err = xpcall(Config.Start, debug.traceback, ctx)
+            if not ok then
+                Library:WarnAsyncThrottled("FeatureStart:" .. name, err)
+                disable()
+            end
+        end
+    end
+
+    if toggle and type(toggle.OnChanged) == "function" then
+        toggle:OnChanged(function(state)
+            if state then
+                enable()
+            else
+                disable()
+            end
+        end)
+    end
+
+    if option and type(option.OnChanged) == "function" then
+        option:OnChanged(function(value)
+            if Library.Unloaded then return end
+            if type(Config.OnOptionChanged) == "function" then
+                if not toggle or toggle.Value == true then
+                    local ok, err = xpcall(Config.OnOptionChanged, debug.traceback, value, makeContext(currentToken))
+                    if not ok then
+                        Library:WarnAsyncThrottled("FeatureOption:" .. name, err)
+                    end
+                end
+            elseif not toggle then
+                enable()
+            end
+        end)
+    end
+
+    if Config.Respawn == true and LocalPlayer then
+        local lifecycleGroup = "FeatureLifecycle:" .. name
+        Library:DisconnectSignalGroup(lifecycleGroup)
+        Library:ConnectSignalGroup(lifecycleGroup, LocalPlayer.CharacterAdded, function(char)
+            local capturedToken = currentToken
+            char:WaitForChild("Humanoid", 5)
+            char:WaitForChild("HumanoidRootPart", 5)
+            Library:TaskSpawn(function()
+                task.wait(0.25)
+                if Library.Unloaded or currentToken ~= capturedToken then return end
+                if not toggle or toggle.Value == true then
+                    enable()
+                end
+            end)
+        end)
+        Library:ConnectSignalGroup(lifecycleGroup, LocalPlayer.CharacterRemoving, function()
+            disable()
+        end)
+    end
+
+    Library:OnUnload(disable)
+
+    if Config.SyncInitial ~= false then
+        Library:TaskDefer(function()
+            if Library.Unloaded then return end
+            if toggle then
+                if toggle.Value == true then
+                    enable()
+                end
+            elseif type(Config.Start) == "function" then
+                enable()
+            end
+        end)
+    end
+
+    return {
+        Enable = enable,
+        Disable = disable,
+        IsActive = function()
+            return active and not Library.Unloaded
+        end,
+    }
 end
 
 function Library:TryCall(Func, ...)
@@ -1413,7 +1537,7 @@ function Library:WaitUntil(Label, Timeout, Interval, Predicate)
 end
 
 function Library:RunBootstrapSection(Label, Func, Fatal)
-    local ok, err = pcall(Func)
+    local ok, err = xpcall(Func, debug.traceback)
     if ok then
         return true
     end
@@ -1609,8 +1733,8 @@ function Library:Validate(Table: { [string]: any }, Template: { [string]: any })
 end
 
 -- Creator
-local function FillInstance(Table: { [string]: any }, Instance: GuiObject)
-    local ThemeProperties = Library.Registry[Instance] or {}
+local function FillInstance(Table: { [string]: any }, Object: GuiObject)
+    local ThemeProperties = Library.Registry[Object] or {}
 
     for key, value in Table do
         if ThemeProperties[key] then
@@ -1625,33 +1749,33 @@ local function FillInstance(Table: { [string]: any }, Instance: GuiObject)
             end
         end
 
-        Instance[key] = value
+        Object[key] = value
     end
 
     if next(ThemeProperties) ~= nil then
-        Library.Registry[Instance] = ThemeProperties
+        Library.Registry[Object] = ThemeProperties
     end
 end
 
 local function New(ClassName: string, Properties: { [string]: any }): any
-    local Instance = Instance.new(ClassName)
+    local Object = Instance.new(ClassName)
 
     if Templates[ClassName] then
-        FillInstance(Templates[ClassName], Instance)
+        FillInstance(Templates[ClassName], Object)
     end
-    FillInstance(Properties, Instance)
+    FillInstance(Properties, Object)
 
     if Properties["Parent"] and not Properties["ZIndex"] then
         pcall(function()
-            Instance.ZIndex = Properties.Parent.ZIndex
+            Object.ZIndex = Properties.Parent.ZIndex
         end)
     end
 
-    return Instance
+    return Object
 end
 
 -- Main instances
-local function SafeParentUI(Instance, Parent)
+local function SafeParentUI(Object, Parent)
     local success, _error = pcall(function()
         if not Parent then
             Parent = CoreGui
@@ -1664,11 +1788,11 @@ local function SafeParentUI(Instance, Parent)
             DestinationParent = Parent
         end
 
-        Instance.Parent = DestinationParent
+        Object.Parent = DestinationParent
     end)
 
-    if not (success and Instance.Parent) then
-        Instance.Parent = Library.LocalPlayer:WaitForChild("PlayerGui", math.huge)
+    if not (success and Object.Parent) then
+        Object.Parent = Library.LocalPlayer:WaitForChild("PlayerGui", math.huge)
     end
 end
 
@@ -1691,8 +1815,8 @@ local ScreenGui = New("ScreenGui", {
 ParentUI(ScreenGui)
 Library.ScreenGui = ScreenGui
 Library.SharedUI.ScreenGui = ScreenGui
-ScreenGui.DescendantRemoving:Connect(function(Instance)
-    Library:RemoveFromRegistry(Instance)
+ScreenGui.DescendantRemoving:Connect(function(Object)
+    Library:RemoveFromRegistry(Object)
 end)
 
 local ModalElement = New("TextButton", {
@@ -1746,13 +1870,27 @@ function Library:GetDarkerColor(Color: Color3): Color3
     return Color3.fromHSV(H, S, V / 2)
 end
 
+local BoundsCache, BoundsCount = {}, 0
 function Library:GetTextBounds(Text: string, Font: Font, Size: number, Width: number?): (number, number)
+    local resolvedWidth = math.floor(Width or workspace.CurrentCamera.ViewportSize.X - 32)
+    local key = table.concat({ Font.Family, Font.Weight.Name, Font.Style.Name, Size, resolvedWidth, Text }, "|")
+    local hit = BoundsCache[key]
+    if hit then
+        return hit[1], hit[2]
+    end
+
     TextBoundsParams.Text = Text
     TextBoundsParams.Font = Font
     TextBoundsParams.Size = Size
-    TextBoundsParams.Width = Width or workspace.CurrentCamera.ViewportSize.X - 32
+    TextBoundsParams.Width = resolvedWidth
 
     local Bounds = TextService:GetTextBoundsAsync(TextBoundsParams)
+    if BoundsCount >= 300 then
+        table.clear(BoundsCache)
+        BoundsCount = 0
+    end
+    BoundsCache[key] = { Bounds.X, Bounds.Y }
+    BoundsCount += 1
     return Bounds.X, Bounds.Y
 end
 
@@ -1989,22 +2127,21 @@ function Library:RemoveTableReference(container, key, value)
     end
 end
 
+local function SafeDestroy(item)
+    if type(item) == "table" and type(item.Destroy) == "function" and not item.Destroyed then
+        pcall(item.Destroy, item)
+    elseif type(item) == "table" and typeof(item.Holder) == "Instance" and item.Holder.Parent then
+        pcall(item.Holder.Destroy, item.Holder)
+    end
+end
+
 function Library:DestroyCollection(items)
     if type(items) ~= "table" then
         return
     end
 
     for index = #items, 1, -1 do
-        local item = items[index]
-        if type(item) == "table" and type(item.Destroy) == "function" and not item.Destroyed then
-            pcall(function()
-                item:Destroy()
-            end)
-        elseif type(item) == "table" and typeof(item.Holder) == "Instance" and item.Holder.Parent then
-            pcall(function()
-                item.Holder:Destroy()
-            end)
-        end
+        SafeDestroy(items[index])
     end
 end
 
@@ -2014,15 +2151,7 @@ function Library:DestroyTableValues(items)
     end
 
     for _, item in items do
-        if type(item) == "table" and type(item.Destroy) == "function" and not item.Destroyed then
-            pcall(function()
-                item:Destroy()
-            end)
-        elseif type(item) == "table" and typeof(item.Holder) == "Instance" and item.Holder.Parent then
-            pcall(function()
-                item.Holder:Destroy()
-            end)
-        end
+        SafeDestroy(item)
     end
 end
 
@@ -2036,34 +2165,24 @@ function Library:DestroyComponent(component)
     if type(component.Addons) == "table" then
         for _, addon in component.Addons do
             if type(addon) == "table" and type(addon.Destroy) == "function" and not addon.Destroyed then
-                pcall(function()
-                    addon:Destroy()
-                end)
+                pcall(addon.Destroy, addon)
             end
         end
     end
 
     if type(component._DestroyExtra) == "function" then
-        pcall(function()
-            component:_DestroyExtra()
-        end)
+        pcall(component._DestroyExtra, component)
     end
 
     if component.TooltipTable and type(component.TooltipTable.Destroy) == "function" then
-        pcall(function()
-            component.TooltipTable:Destroy()
-        end)
+        pcall(component.TooltipTable.Destroy, component.TooltipTable)
     end
 
     if component.Menu and type(component.Menu.Close) == "function" then
-        pcall(function()
-            component.Menu:Close()
-        end)
+        pcall(component.Menu.Close, component.Menu)
         local menuFrame = component.Menu.Menu
         if typeof(menuFrame) == "Instance" and menuFrame.Parent then
-            pcall(function()
-                menuFrame:Destroy()
-            end)
+            pcall(menuFrame.Destroy, menuFrame)
         end
     end
 
@@ -2080,9 +2199,7 @@ function Library:DestroyComponent(component)
     end
 
     if typeof(component.Holder) == "Instance" and component.Holder.Parent then
-        pcall(function()
-            component.Holder:Destroy()
-        end)
+        pcall(component.Holder.Destroy, component.Holder)
     end
 
     if component.Groupbox and type(component.Groupbox.Resize) == "function" then
@@ -2146,15 +2263,14 @@ function Library:SafeCallback(Func: (...any) -> ...any, ...: any)
     end
 
     local Result = PackArgs(xpcall(Func, function(Error)
-        task.defer(error, debug.traceback(Error, 2))
-        if Library.NotifyOnError then
-            Library:Notify(Error)
-        end
-
-        return Error
+        return debug.traceback(tostring(Error), 2)
     end, ...))
 
     if not Result[1] then
+        task.defer(error, Result[2])
+        if Library.NotifyOnError then
+            pcall(Library.Notify, Library, tostring(Result[2]))
+        end
         return nil
     end
 
@@ -3180,6 +3296,8 @@ function Library:AddTooltip(InfoStr: string, DisabledInfoStr: string, HoverInsta
 
             CurrentHoverInstance = nil
         end
+
+        Library:RemoveArrayItem(Tooltips, TooltipTable)
     end
 
     table.insert(Tooltips, TooltipTable)
@@ -3282,6 +3400,8 @@ function Library:Unload()
     table.clear(Library.Registry)
     table.clear(Library.Corners)
     table.clear(Library.Scales)
+    table.clear(BoundsCache)
+    BoundsCount = 0
 
     Library.ActiveDialog = nil
     Library.ActiveWindow = nil
@@ -3952,7 +4072,8 @@ do
         end)
         Picker.MouseButton2Click:Connect(MenuTable.Toggle)
 
-        Library:GiveSignal(UserInputService.InputBegan:Connect(function(Input: InputObject)
+        local keyPickerGroup = "KeyPicker:" .. tostring(Idx)
+        Library:ConnectSignalGroup(keyPickerGroup, UserInputService.InputBegan, function(Input: InputObject)
             if Library.Unloaded then
                 return
             end
@@ -3994,9 +4115,9 @@ do
             end
 
             KeyPicker:Update()
-        end))
+        end)
 
-        Library:GiveSignal(UserInputService.InputEnded:Connect(function()
+        Library:ConnectSignalGroup(keyPickerGroup, UserInputService.InputEnded, function()
             if Library.Unloaded then
                 return
             end
@@ -4011,7 +4132,7 @@ do
             end
 
             KeyPicker:Update()
-        end))
+        end)
 
         KeyPicker:Update()
 
@@ -4023,6 +4144,7 @@ do
         KeyPicker.DefaultModifiers = table.clone(KeyPicker.Modifiers or {})
         KeyPicker.Holder = Picker
         KeyPicker._DestroyExtra = function()
+            Library:DisconnectSignalGroup(keyPickerGroup)
             if ParentObj.Addons then
                 Library:RemoveArrayItem(ParentObj.Addons, KeyPicker)
             end
@@ -6277,8 +6399,20 @@ do
             MenuTable:Toggle()
         end)
 
+        local searchDebounceThread = nil
         if SearchBox then
-            SearchBox:GetPropertyChangedSignal("Text"):Connect(Dropdown.BuildDropdownList)
+            SearchBox:GetPropertyChangedSignal("Text"):Connect(function()
+                if searchDebounceThread then
+                    pcall(task.cancel, searchDebounceThread)
+                    searchDebounceThread = nil
+                end
+                searchDebounceThread = task.delay(0.12, function()
+                    searchDebounceThread = nil
+                    if not Dropdown.Destroyed and not Library.Unloaded then
+                        Dropdown:BuildDropdownList()
+                    end
+                end)
+            end)
         end
 
         local Defaults = {}
@@ -6328,6 +6462,12 @@ do
         Dropdown.Groupbox = Groupbox
         table.insert(Groupbox.Elements, Dropdown)
         Dropdown.Menu = MenuTable
+        Dropdown._DestroyExtra = function()
+            if searchDebounceThread then
+                pcall(task.cancel, searchDebounceThread)
+                searchDebounceThread = nil
+            end
+        end
         Library:BindComponentLifecycle(Dropdown, Groupbox, Options, Idx)
 
         Dropdown.Default = Defaults
@@ -6474,7 +6614,8 @@ do
             end
         end)
 
-        Library:GiveSignal(UserInputService.InputEnded:Connect(function(input)
+        local viewportGroup = "Viewport:" .. tostring(Idx)
+        Library:ConnectSignalGroup(viewportGroup, UserInputService.InputEnded, function(input)
             if Library.Unloaded then
                 return
             end
@@ -6488,9 +6629,9 @@ do
             elseif input.UserInputType == Enum.UserInputType.Touch then
                 Dragging = false
             end
-        end))
+        end)
 
-        Library:GiveSignal(UserInputService.InputChanged:Connect(function(input)
+        Library:ConnectSignalGroup(viewportGroup, UserInputService.InputChanged, function(input)
             if Library.Unloaded then
                 return
             end
@@ -6519,7 +6660,7 @@ do
                     Camera.CFrame = PitchedCFrame
                 end
             end
-        end))
+        end)
 
         ViewportFrame.InputChanged:Connect(function(input)
             if not Viewport.Interactive then
@@ -6532,7 +6673,7 @@ do
             end
         end)
 
-        Library:GiveSignal(UserInputService.TouchPinch:Connect(function(touchPositions, scale, velocity, state)
+        Library:ConnectSignalGroup(viewportGroup, UserInputService.TouchPinch, function(touchPositions, scale, velocity, state)
             if Library.Unloaded then
                 return
             end
@@ -6553,7 +6694,7 @@ do
             elseif state == Enum.UserInputState.End or state == Enum.UserInputState.Cancel then
                 Pinching = false
             end
-        end))
+        end)
 
         Viewport.Object.Parent = ViewportFrame
         if Viewport.AutoFocus then
@@ -6617,6 +6758,7 @@ do
         Viewport.Holder = Holder
         table.insert(Groupbox.Elements, Viewport)
         Viewport._DestroyExtra = function()
+            Library:DisconnectSignalGroup(viewportGroup)
             if Viewport.Object then
                 Viewport.Object.Parent = nil
             end
@@ -6928,10 +7070,10 @@ do
             Groupbox:Resize()
         end
 
-        function Passthrough:SetInstance(Instance: Instance)
-            assert(Instance, "Instance must be provided.")
+        function Passthrough:SetInstance(Object: Instance)
+            assert(Object, "Instance must be provided.")
             assert(
-                typeof(Instance) == "Instance" and Instance:IsA("GuiBase2d"),
+                typeof(Object) == "Instance" and Object:IsA("GuiBase2d"),
                 "Instance must inherit from GuiBase2d."
             )
 
@@ -6939,7 +7081,7 @@ do
                 Passthrough.Instance.Parent = nil
             end
 
-            Passthrough.Instance = Instance
+            Passthrough.Instance = Object
             Passthrough.Instance.Parent = Holder
         end
 
@@ -7090,7 +7232,6 @@ do
         local BoxHolder = Groupbox.BoxHolder
 
         local DepGroupboxContainer
-        local DepGroupboxList
 
         do
             DepGroupboxContainer = New("Frame", {
@@ -7109,7 +7250,7 @@ do
             )
             Library:AddOutline(DepGroupboxContainer)
 
-            DepGroupboxList = New("UIListLayout", {
+            New("UIListLayout", {
                 Padding = UDim.new(0, 8),
                 Parent = DepGroupboxContainer,
             })
@@ -7220,7 +7361,6 @@ do
         end
 
         self.Collapsed = false
-        local OriginalSize
 
         self.HideDivider = HideDivider == nil and true or HideDivider
 
@@ -7706,6 +7846,7 @@ function Library:CreateWindow(WindowInfo)
     end
     Library.GlobalSearch = WindowInfo.GlobalSearch
 
+    local Window
     local IsDefaultSearchbarSize = WindowInfo.SearchbarSize == UDim2.fromScale(1, 1)
     local MainFrame
     local DividerLine
@@ -8021,9 +8162,11 @@ function Library:CreateWindow(WindowInfo)
             })
 
             Library:MakeResizable(MainFrame, ResizeButton, function()
-                Window:ForEachTab(function(_, Tab)
-                    Tab:Resize(true)
-                end)
+                if Window then
+                    Window:ForEachTab(function(_, Tab)
+                        Tab:Resize(true)
+                    end)
+                end
             end)
         end
 
@@ -8073,7 +8216,7 @@ function Library:CreateWindow(WindowInfo)
     end
 
     -- Window
-    local Window = {
+    Window = {
         ActiveTab = nil,
         ActiveDialog = nil,
         Dialogues = {},
@@ -8408,6 +8551,7 @@ function Library:CreateWindow(WindowInfo)
         local TabIndicator
         local TabLabel
         local TabIcon
+        local TabButtonData
 
         local TabContainer
         local TabLeft
@@ -8477,7 +8621,7 @@ function Library:CreateWindow(WindowInfo)
                 })
             end
 
-            local TabButtonData = {
+            TabButtonData = {
                 Label = TabLabel,
                 Padding = ButtonPadding,
                 Icon = TabIcon,
@@ -9604,6 +9748,7 @@ function Library:CreateWindow(WindowInfo)
         local TabIndicator
         local TabLabel
         local TabIcon
+        local TabButtonData
 
         local TabContainer
 
@@ -9670,12 +9815,13 @@ function Library:CreateWindow(WindowInfo)
                 })
             end
 
-            local TabButtonData = {
+            TabButtonData = {
                 Label = TabLabel,
                 Padding = ButtonPadding,
                 Icon = TabIcon,
             }
             table.insert(Library.TabButtons, TabButtonData)
+            table.insert(Window.TabButtons, TabButtonData)
 
             -- Tab container
             TabContainer = New("ScrollingFrame", {
@@ -10452,6 +10598,8 @@ function Library:CreateWindow(WindowInfo)
             end
 
             local IsActive = WaitTime <= 0
+            local ActiveColor = typeof(BtnColor) == "Color3" and BtnColor or Library.Scheme[BtnColor]
+            local HoverColor = Variant == "Ghost" and Library.Scheme.MainColor or Library:GetBetterColor(ActiveColor, 10)
 
             local ButtonWrap = {
                 Container = ButtonContainer,
@@ -10471,9 +10619,6 @@ function Library:CreateWindow(WindowInfo)
                     end
                 end
             }
-
-            local ActiveColor = typeof(BtnColor) == "Color3" and BtnColor or Library.Scheme[BtnColor]
-            local HoverColor = Variant == "Ghost" and Library.Scheme.MainColor or Library:GetBetterColor(ActiveColor, 10)
 
             TextBtn.MouseEnter:Connect(function()
                 if not IsActive then return end
