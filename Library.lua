@@ -5092,6 +5092,7 @@ do
 
             Finished = Info.Finished,
             Numeric = Info.Numeric,
+            DigitsOnly = Info.DigitsOnly == true,
             Compact = Info.Compact == true,
             BoxWidth = tonumber(Info.BoxWidth) or 64,
             ClearTextOnFocus = Info.ClearTextOnFocus,
@@ -5210,6 +5211,11 @@ do
         end
 
         function Input:SetValue(Text)
+            Text = tostring(Text or "")
+            if Input.DigitsOnly then
+                Text = Text:gsub("%D", "")
+            end
+
             if not Input.AllowEmpty and Trim(Text) == "" then
                 Text = Input.EmptyReset
             end
@@ -5219,7 +5225,7 @@ do
             end
 
             if Input.Numeric then
-                if #tostring(Text) > 0 and not tonumber(Text) then
+                if #Text > 0 and not tonumber(Text) then
                     Text = Input.Value
                 end
             end
@@ -5265,6 +5271,21 @@ do
         end
 
         if Input.Finished then
+            if Input.DigitsOnly or Info.MaxLength then
+                Box:GetPropertyChangedSignal("Text"):Connect(function()
+                    local filtered = Box.Text
+                    if Input.DigitsOnly then
+                        filtered = filtered:gsub("%D", "")
+                    end
+                    if Info.MaxLength and #filtered > Info.MaxLength then
+                        filtered = filtered:sub(1, Info.MaxLength)
+                    end
+                    if filtered ~= Box.Text then
+                        Box.Text = filtered
+                    end
+                end)
+            end
+
             Box.FocusLost:Connect(function(Enter)
                 if not Enter then
                     if Input.ClearTextOnBlur then
