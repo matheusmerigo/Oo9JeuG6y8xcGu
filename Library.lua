@@ -3688,7 +3688,7 @@ do
                     KeybindsToggle:SetNormal(true)
                 end
 
-                KeybindsToggle:SetText(("[%s] %s (%s)"):format(KeyPicker.DisplayValue, KeyPicker.Text, KeyPicker.Mode))
+                KeybindsToggle:SetText(("[%s] %s"):format(KeyPicker.DisplayValue, KeyPicker.Text))
                 KeybindsToggle:SetVisibility(true)
                 KeybindsToggle:Display(State)
             end
