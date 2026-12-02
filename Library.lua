@@ -98,6 +98,7 @@ local Library = {
     AsyncLastErrorTick = {},
     Throttles = {},
     SignalGroups = {},
+    ActiveLoops = {},
 
     CantDragForced = false,
 
@@ -1277,6 +1278,82 @@ function Library:TaskDefer(contextOrCallback, callbackOrArg, ...)
     return task.defer(function()
         Library:RunProtectedAsync(callback, packed, scope or "task.defer")
     end)
+end
+
+function Library:GetHttpRequestFunction()
+    if type(request) == "function" then
+        return request, "request"
+    end
+    if type(http_request) == "function" then
+        return http_request, "http_request"
+    end
+    if type(syn) == "table" and type(syn.request) == "function" then
+        return syn.request, "syn.request"
+    end
+    if type(http) == "table" and type(http.request) == "function" then
+        return http.request, "http.request"
+    end
+    return nil, nil
+end
+
+function Library:HttpRequest(Options)
+    local requestFn = Library:GetHttpRequestFunction()
+    if type(requestFn) ~= "function" then
+        return false, "Missing HTTP request function"
+    end
+    return pcall(requestFn, Options)
+end
+
+function Library:CreateNamedTaskLoop(Name, Func, ...)
+    if type(Name) ~= "string" or Name == "" or type(Func) ~= "function" then
+        return nil
+    end
+
+    Library:DestroyNamedTaskLoop(Name)
+
+    local placeholder = {}
+    Library.ActiveLoops[Name] = placeholder
+
+    local packed = PackArgs(...)
+    local handle
+    handle = Library:TaskSpawn(Name, function()
+        Library:RunProtectedAsync(Func, packed, Name)
+        if Library.ActiveLoops[Name] == handle or Library.ActiveLoops[Name] == placeholder then
+            Library.ActiveLoops[Name] = nil
+        end
+    end)
+
+    if Library.ActiveLoops[Name] == placeholder then
+        Library.ActiveLoops[Name] = handle
+    end
+    return handle
+end
+
+function Library:DestroyNamedTaskLoop(Name)
+    if type(Name) ~= "string" or Name == "" then
+        return
+    end
+    local active = Library.ActiveLoops[Name]
+    if typeof(active) == "thread" and coroutine.status(active) ~= "dead" then
+        if active ~= coroutine.running() then
+            pcall(task.cancel, active)
+        end
+    end
+    Library.ActiveLoops[Name] = nil
+end
+
+function Library:DestroyAllNamedTaskLoops()
+    for name in Library.ActiveLoops do
+        Library:DestroyNamedTaskLoop(name)
+    end
+end
+
+function Library:Thread(Name, Func, Enabled, ...)
+    if Enabled then
+        return Library:CreateNamedTaskLoop(Name, Func, ...)
+    end
+    Library:DestroyNamedTaskLoop(Name)
+    return nil
 end
 
 function Library:TryCall(Func, ...)
@@ -3118,6 +3195,7 @@ function Library:Unload()
     Library:DestroyTableValues(Library.Dialogues)
     Library:DestroyTableValues(Library.Notifications)
     Library:DestroyTableValues(Library.Tabs)
+    Library:DestroyAllNamedTaskLoops()
     for GroupName in Library.SignalGroups do
         Library:DisconnectSignalGroup(GroupName)
     end
@@ -9066,7 +9144,8 @@ function Library:CreateWindow(WindowInfo)
 
                 setmetatable(Tab, BaseGroupbox)
 
-                Tabbox.Tabs[Name] = Tab
+                local tabKey = (type(Name) == "string" and Name ~= "" and Tabbox.Tabs[Name] == nil) and Name or TabIndex
+                Tabbox.Tabs[tabKey] = Tab
                 Tabbox:UpdateCorners()
 
                 return Tab
@@ -9138,6 +9217,39 @@ function Library:CreateWindow(WindowInfo)
 
         function Tab:AddRightCollapsibleTabbox(Name, IconName)
             return Tab:AddCollapsibleTabbox({ Side = 2, Name = Name, IconName = IconName })
+        end
+
+        function Tab:AddSingleCollapsibleTab(Side, Title, AssetId, InnerTitle)
+            local tb = Side == "Left"
+                and Tab:AddLeftCollapsibleTabbox(Title, AssetId)
+                or Tab:AddRightCollapsibleTabbox(Title, AssetId)
+            return tb:AddTab(InnerTitle or "", AssetId)
+        end
+
+        function Tab:AddCollapsibleTabs(Side, Title, AssetId, InnerSpecs)
+            local tb = Side == "Left"
+                and Tab:AddLeftCollapsibleTabbox(Title, AssetId)
+                or Tab:AddRightCollapsibleTabbox(Title, AssetId)
+            local innerTabs = {}
+            for _, spec in ipairs(InnerSpecs or {}) do
+                innerTabs[spec.Key] = tb:AddTab(spec.Title or "", spec.Asset or AssetId)
+            end
+            return innerTabs, tb
+        end
+
+        function Tab:AddCollapseLayout(Layout)
+            local result = { Left = {}, Right = {} }
+            for _, side in ipairs({ "Left", "Right" }) do
+                for _, spec in ipairs((Layout and Layout[side]) or {}) do
+                    if spec.When ~= false then
+                        local tb = side == "Left"
+                            and Tab:AddLeftCollapsibleTabbox(spec.Title or spec.Key, spec.Asset)
+                            or Tab:AddRightCollapsibleTabbox(spec.Title or spec.Key, spec.Asset)
+                        result[side][spec.Key] = tb:AddTab(spec.InnerTitle or "", spec.Asset)
+                    end
+                end
+            end
+            return result
         end
 
         function Tab:AddBanner(Info)
@@ -10515,6 +10627,14 @@ function Library:CreateWindow(WindowInfo)
         Library.IsRobloxFocused = false
     end))
 
+    function Window:AddTabs(Specs)
+        local tabs = {}
+        for _, spec in ipairs(Specs or {}) do
+            tabs[spec.Key] = Window:AddTab(spec.Title or spec.Key, spec.Asset, spec.Description)
+        end
+        return tabs
+    end
+
     return Window
 end
 
@@ -10846,6 +10966,66 @@ function Library:ReplayControlSnapshot(snapshot, replayOptions)
             warn("[Library:LoadConfig] " .. tostring(err))
         end
     end)
+end
+
+function Library:BuildDefaultSettingsTab(SettingsTab, Window, SaveManager, ProjectConfig)
+    assert(typeof(SettingsTab) == "table", "SettingsTab must be a tab")
+
+    local menuTab = SettingsTab:AddSingleCollapsibleTab("Left", "Menu", "rbxassetid://121879189012078")
+
+    menuTab:AddToggle("AutoShowUI", {
+        Text = "Auto Show UI",
+        Default = false,
+    })
+
+    menuTab:AddToggle("KeybindMenuOpen", {
+        Default = Library.KeybindFrame.Visible,
+        Text = "Open Keybind Menu",
+        Callback = function(value)
+            Library.KeybindFrame.Visible = value
+        end,
+    })
+
+    menuTab:AddLabel("Menu Bind"):AddKeyPicker("MenuKeybind", {
+        Default = "U",
+        NoUI = true,
+        Text = "Menu keybind",
+        Modes = { "Toggle", "Hold" },
+        Mode = "Toggle",
+    })
+
+    if Window and Options.MenuKeybind and type(Window.SetToggleKeybind) == "function" then
+        Window:SetToggleKeybind(Options.MenuKeybind)
+    end
+
+    menuTab:AddDropdown("DPIDropdown", {
+        Values = { "50%", "75%", "100%" },
+        Default = Library.IsMobile and "75%" or "100%",
+        Text = "DPI Scale",
+        Callback = function(Value)
+            Value = Value:gsub("%%", "")
+            Library:SetDPIScale(tonumber(Value))
+        end,
+    })
+
+    local unloadHandler = type(ProjectConfig) == "table" and ProjectConfig.OnUnload or nil
+    menuTab:AddButton("Unload", function()
+        if type(unloadHandler) == "function" then
+            unloadHandler()
+        else
+            Library:Unload()
+        end
+    end)
+
+    local settingsPanel, settingsPanelTab
+    if type(SaveManager) == "table" then
+        if type(ProjectConfig) == "table" and type(SaveManager.ConfigureProject) == "function" then
+            SaveManager:ConfigureProject(ProjectConfig)
+        end
+        settingsPanel, settingsPanelTab = Library:BuildConfigPanel(SettingsTab, SaveManager)
+    end
+
+    return menuTab, settingsPanel, settingsPanelTab
 end
 
 getgenv().Library = Library
