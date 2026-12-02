@@ -7430,12 +7430,13 @@ function Library:Notify(...)
     end
 
     local BigIconLabel
+    local BigIconSize = Data.Title and 24 or 20
     if Data.BigIcon then
         local ParsedIcon = Library:GetCustomIcon(Data.BigIcon)
         if ParsedIcon then
             BigIconLabel = New("ImageLabel", {
                 BackgroundTransparency = 1,
-                Size = UDim2.fromOffset(24, 24),
+                Size = UDim2.fromOffset(BigIconSize, BigIconSize),
                 Image = ParsedIcon.Url,
                 ImageColor3 = Data.IconColor or "AccentColor",
                 ImageRectOffset = ParsedIcon.ImageRectOffset,
@@ -7520,7 +7521,7 @@ function Library:Notify(...)
     end
 
     function Data:Resize()
-        local ExtraWidth = BigIconLabel and 32 or 0
+        local ExtraWidth = BigIconLabel and (BigIconSize + 8) or 0
         local IconWidth = IconLabel and 21 or 0
 
         if Title then
@@ -7604,7 +7605,7 @@ function Library:Notify(...)
         Parent = TimerHolder,
     })
     TimerFill = New("Frame", {
-        BackgroundColor3 = "AccentColor",
+        BackgroundColor3 = "TabIndicatorColor",
         Size = UDim2.fromScale(1, 1),
         Parent = TimerBar,
     })
@@ -11177,6 +11178,14 @@ function Library:BuildDefaultSettingsTab(SettingsTab, Window, SaveManager, Proje
             SaveManager:ConfigureProject(ProjectConfig)
         end
         settingsPanel, settingsPanelTab = Library:BuildConfigPanel(SettingsTab, SaveManager)
+    end
+
+    if Window and Toggles.AutoShowUI and Toggles.AutoShowUI.Value == true and type(Window.Show) == "function" then
+        Library:TaskDefer(function()
+            if not Window.Destroyed and not Window.Visible then
+                Window:Show()
+            end
+        end)
     end
 
     return menuTab, settingsPanel, settingsPanelTab
