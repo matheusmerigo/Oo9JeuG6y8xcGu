@@ -11,6 +11,7 @@ local Teams: Teams = cloneref(game:GetService("Teams"))
 local TweenService: TweenService = cloneref(game:GetService("TweenService"))
 local VirtualUser: VirtualUser = cloneref(game:GetService("VirtualUser"))
 local GuiService: GuiService = cloneref(game:GetService("GuiService"))
+local MarketplaceService: MarketplaceService = cloneref(game:GetService("MarketplaceService"))
 local UnpackFn = table.unpack or unpack
 local TextBoundsParams = Instance.new("GetTextBoundsParams")
 TextBoundsParams.RichText = true
@@ -1302,6 +1303,22 @@ function Library:HttpRequest(Options)
         return false, "Missing HTTP request function"
     end
     return pcall(requestFn, Options)
+end
+
+function Library:GetGameName()
+    if type(Library._GameName) == "string" and Library._GameName ~= "" then
+        return Library._GameName
+    end
+
+    local ok, info = pcall(function()
+        return MarketplaceService:GetProductInfo(game.PlaceId)
+    end)
+    if ok and type(info) == "table" and type(info.Name) == "string" and info.Name ~= "" then
+        Library._GameName = info.Name
+        return info.Name
+    end
+
+    return "Place " .. tostring(game.PlaceId)
 end
 
 function Library:CreateNamedTaskLoop(Name, Func, ...)
@@ -10639,6 +10656,17 @@ function Library:CreateWindow(WindowInfo)
             tabs[spec.Key] = Window:AddTab(spec.Title or spec.Key, spec.Asset, spec.Description)
         end
         return tabs
+    end
+
+    if WindowInfo.Footer == "" then
+        local fallbackFooter = "Place " .. tostring(game.PlaceId)
+        Window:SetFooter(fallbackFooter)
+        Library:TaskSpawn(function()
+            local gameName = Library:GetGameName()
+            if type(gameName) == "string" and gameName ~= "" and not Window.Destroyed and WindowInfo.Footer == fallbackFooter then
+                Window:SetFooter(gameName)
+            end
+        end)
     end
 
     return Window
