@@ -2783,7 +2783,7 @@ function Library:AddDraggableButton(Text: string, Func, ExcludeScaling: boolean?
     return Table
 end
 
-function Library:AddDraggableMenu(Name: string)
+function Library:AddDraggableMenu(Name: string, IconName: string?)
     local Holder = New("Frame", {
         AutomaticSize = Enum.AutomaticSize.XY,
         BackgroundColor3 = "BackgroundColor",
@@ -2813,10 +2813,11 @@ function Library:AddDraggableMenu(Name: string)
         Size = UDim2.new(1, 0, 0, 1),
     })
 
+    local HasName = type(Name) == "string" and Name ~= ""
     local Label = New("TextLabel", {
         BackgroundTransparency = 1,
         Size = UDim2.new(1, 0, 0, 34),
-        Text = Name,
+        Text = HasName and Name or "",
         TextSize = 15,
         TextXAlignment = Enum.TextXAlignment.Center,
         Parent = Holder,
@@ -2826,6 +2827,20 @@ function Library:AddDraggableMenu(Name: string)
         PaddingRight = UDim.new(0, 12),
         Parent = Label,
     })
+
+    local Icon = IconName and Library:GetCustomIcon(IconName) or nil
+    if Icon and not HasName then
+        New("ImageLabel", {
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Image = Icon.Url,
+            ImageColor3 = Icon.Custom and "WhiteColor" or "AccentColor",
+            ImageRectOffset = Icon.ImageRectOffset,
+            ImageRectSize = Icon.ImageRectSize,
+            Position = UDim2.new(0.5, 0, 0, 17),
+            Size = UDim2.fromOffset(16, 16),
+            Parent = Holder,
+        })
+    end
 
     local Container = New("Frame", {
         BackgroundTransparency = 1,
@@ -7710,7 +7725,7 @@ function Library:CreateWindow(WindowInfo)
 
     do
         if not (Library.KeybindFrame and Library.KeybindFrame.Parent and Library.KeybindContainer and Library.KeybindContainer.Parent) then
-            Library.KeybindFrame, Library.KeybindContainer = Library:AddDraggableMenu("Keybinds")
+            Library.KeybindFrame, Library.KeybindContainer = Library:AddDraggableMenu("", "rbxassetid://100756641241894")
             Library.KeybindFrame.AnchorPoint = Vector2.new(0, 0.5)
             Library.KeybindFrame.Position = UDim2.new(0, 6, 0.5, 0)
             Library.KeybindFrame.Visible = false
