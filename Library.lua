@@ -2818,7 +2818,7 @@ function Library:AddDraggableMenu(Name: string)
         Size = UDim2.new(1, 0, 0, 34),
         Text = Name,
         TextSize = 15,
-        TextXAlignment = Enum.TextXAlignment.Left,
+        TextXAlignment = Enum.TextXAlignment.Center,
         Parent = Holder,
     })
     New("UIPadding", {
