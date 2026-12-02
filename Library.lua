@@ -839,6 +839,8 @@ function Library:UpdateSearch(SearchText)
     if Window and type(Window.UpdateSearch) == "function" then
         return Window:UpdateSearch(SearchText)
     end
+
+    return nil
 end
 
 local function UpdateWindowSearchState(Window, SearchText)
