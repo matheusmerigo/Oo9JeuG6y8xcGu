@@ -7757,9 +7757,9 @@ function Library:CreateWindow(WindowInfo)
             })
         )
         Library:AddOutline(MainFrame)
-        Library:MakeLine(MainFrame, {
-            Position = UDim2.fromOffset(0, 48),
-            Size = UDim2.new(1, 0, 0, 1),
+        local TopBarLine = Library:MakeLine(MainFrame, {
+            Position = UDim2.fromOffset(InitialLeftWidth + 1, 48),
+            Size = UDim2.new(1, -InitialLeftWidth - 1, 0, 1),
         })
 
         DividerLine = New("Frame", {
@@ -8349,6 +8349,8 @@ function Library:CreateWindow(WindowInfo)
         Width = math.clamp(Width, 48, MainFrame.Size.X.Offset - WindowInfo.MinContainerWidth - 1)
 
         DividerLine.Position = UDim2.fromOffset(Width, 0)
+        TopBarLine.Position = UDim2.fromOffset(Width + 1, 48)
+        TopBarLine.Size = UDim2.new(1, -Width - 1, 0, 1)
 
         TitleHolder.Size = UDim2.new(0, Width, 1, 0)
         RightWrapper.Size = UDim2.new(1, -Width - 16 - 1, 1, -16)
