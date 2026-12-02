@@ -10973,7 +10973,7 @@ function Library:BuildConfigPanel(settingsTab, saveManager, options)
     assert(type(saveManager) == "table", "saveManager must be a table")
 
     local panelOptions = type(options) == "table" and options or {}
-    local boxName = panelOptions.Name or "Settings"
+    local boxName = panelOptions.Name or "Setting"
     local boxIcon = panelOptions.Icon or "rbxassetid://95940780435079"
     local tabName = panelOptions.TabName or ""
     local tabIcon = panelOptions.TabIcon or "rbxassetid://122811892296432"
