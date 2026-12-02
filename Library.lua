@@ -3469,6 +3469,7 @@ do
             Size = UDim2.fromOffset(18, 18),
             Text = KeyPicker.Value,
             TextSize = 14,
+            Visible = not Library.IsMobile,
             Parent = ToggleLabel,
         })
 
@@ -3491,7 +3492,7 @@ do
                 BackgroundTransparency = 1,
                 Size = UDim2.new(1, 0, 0, 16),
                 Text = "",
-                Visible = not Info.NoUI,
+                Visible = (not Info.NoUI) and (not Library.IsMobile),
                 Parent = Library.KeybindContainer,
             })
 
@@ -3641,6 +3642,11 @@ do
 
         function KeyPicker:Update()
             KeyPicker:Display()
+
+            if Library.IsMobile then
+                KeybindsToggle:SetVisibility(false)
+                return
+            end
 
             if Info.NoUI then
                 return
@@ -4056,7 +4062,7 @@ do
     end
 
     function Funcs:Keybind(Idx, Text, Default, Mode, Callback)
-        local Label = self:AddLabel(Text)
+        local Label = self:AddLabel({ Text = Text, Visible = not Library.IsMobile })
         return Label:AddKeyPicker(Idx, {
             Default = Default or "None",
             Mode = Mode or "Toggle",
@@ -10978,24 +10984,26 @@ function Library:BuildDefaultSettingsTab(SettingsTab, Window, SaveManager, Proje
         Default = false,
     })
 
-    menuTab:AddToggle("KeybindMenuOpen", {
-        Default = Library.KeybindFrame.Visible,
-        Text = "Open Keybind Menu",
-        Callback = function(value)
-            Library.KeybindFrame.Visible = value
-        end,
-    })
+    if not Library.IsMobile then
+        menuTab:AddToggle("KeybindMenuOpen", {
+            Default = Library.KeybindFrame.Visible,
+            Text = "Open Keybind Menu",
+            Callback = function(value)
+                Library.KeybindFrame.Visible = value
+            end,
+        })
 
-    menuTab:AddLabel("Menu Bind"):AddKeyPicker("MenuKeybind", {
-        Default = "U",
-        NoUI = true,
-        Text = "Menu keybind",
-        Modes = { "Toggle", "Hold" },
-        Mode = "Toggle",
-    })
+        menuTab:AddLabel("Menu Bind"):AddKeyPicker("MenuKeybind", {
+            Default = "U",
+            NoUI = true,
+            Text = "Menu keybind",
+            Modes = { "Toggle", "Hold" },
+            Mode = "Toggle",
+        })
 
-    if Window and Options.MenuKeybind and type(Window.SetToggleKeybind) == "function" then
-        Window:SetToggleKeybind(Options.MenuKeybind)
+        if Window and Options.MenuKeybind and type(Window.SetToggleKeybind) == "function" then
+            Window:SetToggleKeybind(Options.MenuKeybind)
+        end
     end
 
     menuTab:AddDropdown("DPIDropdown", {
