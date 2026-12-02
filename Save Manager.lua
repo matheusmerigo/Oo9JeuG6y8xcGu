@@ -59,6 +59,11 @@ local SaveManager = {} do
     SaveManager.AutoSaveDirty = false
     SaveManager._autoSaveTimer = nil
     SaveManager._objectChangedConnection = nil
+    SaveManager._foldersReady = false
+    SaveManager._lastSavedJson = {}
+    SaveManager._lastMetaJson = nil
+    SaveManager.Initialized = false
+    SaveManager.LoadingMetadata = false
     SaveManager.DebugEnabled = false
     SaveManager.DebugScopes = {}
 
@@ -127,8 +132,7 @@ local SaveManager = {} do
             return false, "failed to verify temp file: " .. tostring(readErr)
         end
 
-        local decodeOk = decodeJsonText(writtenText)
-        if not decodeOk then
+        if writtenText ~= encodedJson then
             safeDeleteFile(tmpPath)
             return false, "temp file verification failed"
         end
@@ -494,13 +498,13 @@ local SaveManager = {} do
 
         local args = { n = select("#", ...), ... }
         return task.spawn(function()
-            local ok, err = pcall(function()
+            local ok, err = xpcall(function()
                 if type(unpackFn) == "function" then
                     callback(unpackFn(args, 1, args.n))
                 else
                     callback()
                 end
-            end)
+            end, debug.traceback)
             if not ok then
                 warn(string.format("[SaveManager:%s] %s", tostring(scope or "Async"), tostring(err)))
             end
@@ -662,11 +666,17 @@ local SaveManager = {} do
 
     -- Settings path
     function SaveManager:GetSettingsPath(createFolder)
-        if createFolder ~= false then
+        if createFolder ~= false and not self._foldersReady then
             self:CheckFolderTree()
+            if self:CheckSubFolder(true) then
+                self._foldersReady = true
+                return self:GetSubFolderPath()
+            end
+            self._foldersReady = true
+            return self:GetSettingsRootPath()
         end
 
-        if self:CheckSubFolder(createFolder ~= false) then
+        if self:CheckSubFolder(false) then
             return self:GetSubFolderPath()
         end
 
@@ -680,7 +690,7 @@ local SaveManager = {} do
 
     -- Ignore list
     function SaveManager:SetIgnoreIndexes(list)
-        self.Ignore = table.clone(BaseIgnore)
+        self.Ignore = self.Ignore or table.clone(BaseIgnore)
         for _, key in list do
             self.Ignore[key] = true
         end
@@ -689,13 +699,21 @@ local SaveManager = {} do
     -- Set folder
     function SaveManager:SetFolder(folder)
         self.Folder = folder
+        self._foldersReady = false
+        self._lastMetaJson = nil
+        table.clear(self._lastSavedJson)
         self:BuildFolderTree()
+        self._foldersReady = true
     end
 
     -- Set subfolder
     function SaveManager:SetSubFolder(folder)
         self.SubFolder = folder
+        self._foldersReady = false
+        self._lastMetaJson = nil
+        table.clear(self._lastSavedJson)
         self:BuildFolderTree()
+        self._foldersReady = true
     end
 
     -- Project config
@@ -735,7 +753,7 @@ local SaveManager = {} do
 
     -- Export ignore
     function SaveManager:SetIgnoreExportIndexes(list)
-        self.IgnoreExport = table.clone(BaseIgnoreExport)
+        self.IgnoreExport = self.IgnoreExport or table.clone(BaseIgnoreExport)
         for _, key in list do
             self.IgnoreExport[key] = true
         end
@@ -771,7 +789,10 @@ local SaveManager = {} do
 
         local payloadContext = context or (name == "export" and "export" or "serialize")
         local ok, custom = self:GetCustomSavePayload(payloadContext, name)
-        if ok and custom then data.custom = custom end
+        if not ok then
+            return false, "custom save failed: " .. tostring(custom)
+        end
+        if custom then data.custom = custom end
 
         if type(self.ConfigVersion) == "number" then
             data.Version = self.ConfigVersion
@@ -814,7 +835,7 @@ local SaveManager = {} do
         if self.CustomValidate and customPayload then
             local ok, valid, err = pcall(self.CustomValidate, customPayload)
             if not ok then
-                return false, "custom config validation failed"
+                return false, "custom config validation failed: " .. tostring(valid)
             end
             if valid == false then
                 return false, err or "invalid custom config"
@@ -831,10 +852,24 @@ local SaveManager = {} do
         return true
     end
 
-    -- Save
-    function SaveManager:Save(name, silent)
-        if not name then
+    local function validateConfigName(name, allowInternal)
+        if type(name) ~= "string" or name == "" then
             return false, "no config file is selected"
+        end
+        if not name:match("^[%w _%-]+$") then
+            return false, "invalid config name"
+        end
+        if not allowInternal and (name == "autosave" or name == "autosave_meta") then
+            return false, "invalid config name"
+        end
+        return true
+    end
+
+    -- Save
+    function SaveManager:Save(name, silent, allowInternal)
+        local validName, nameErr = validateConfigName(name, allowInternal == true)
+        if not validName then
+            return false, nameErr
         end
         local fullPath = self:GetSettingsPath(true) .. "/" .. name .. ".json"
 
@@ -848,11 +883,19 @@ local SaveManager = {} do
             return false, "failed to encode data"
         end
 
+        if self._lastSavedJson[fullPath] == encoded and isfile(fullPath) then
+            if not silent then
+                self.CurrentConfig = name
+            end
+            return true
+        end
+
         local successWrite, err = writeJsonFileAtomic(fullPath, encoded)
         if not successWrite then
             return false, "failed to write file: " .. tostring(err)
         end
 
+        self._lastSavedJson[fullPath] = encoded
         self:DebugLog("Save", "Saved config %s", tostring(name))
 
         if not silent then
@@ -921,9 +964,10 @@ local SaveManager = {} do
     end
 
     -- Load
-    function SaveManager:Load(name)
-        if not name then
-            return false, "no config file is selected"
+    function SaveManager:Load(name, allowInternal)
+        local validName, nameErr = validateConfigName(name, allowInternal == true)
+        if not validName then
+            return false, nameErr
         end
         local file = self:GetSettingsPath(true) .. "/" .. name .. ".json"
 
@@ -955,8 +999,9 @@ local SaveManager = {} do
 
     -- Delete
     function SaveManager:Delete(name)
-        if not name then
-            return false, "no config file is selected"
+        local validName, nameErr = validateConfigName(name, false)
+        if not validName then
+            return false, nameErr
         end
 
         local file = self:GetSettingsPath(true) .. "/" .. name .. ".json"
@@ -965,6 +1010,7 @@ local SaveManager = {} do
 
         local success, err = safeDeleteFile(file)
         if not success then return false, "delete file error: " .. tostring(err) end
+        self._lastSavedJson[file] = nil
 
         if self:GetAutoloadConfig() == name then
             self:DeleteAutoLoadConfig()
@@ -1016,8 +1062,9 @@ local SaveManager = {} do
         if isfile(autoLoadPath) then
             local successRead, name = safeReadFile(autoLoadPath)
             if not successRead then
-                return "none"
+                return ""
             end
+            name = (name:match("^%s*(.-)%s*$") or "")
             return if name == "" or name == "none" then "" else name
         end
 
@@ -1035,7 +1082,7 @@ local SaveManager = {} do
             name = name:gsub("^%s*(.-)%s*$", "%1")
             if name == "" then return end
 
-            local success, err = self:Load(name)
+            local success, err = self:Load(name, true)
             if not success then
                 warn("Failed to Load Autoload Config: " .. tostring(err))
                 self:DeleteAutoLoadConfig()
@@ -1045,6 +1092,11 @@ local SaveManager = {} do
 
     -- Autoload save
     function SaveManager:SaveAutoloadConfig(name, preserveAutoSave)
+        local validName, nameErr = validateConfigName(name, preserveAutoSave == true)
+        if not validName then
+            return false, nameErr
+        end
+
         -- Avoid competing sources.
         local lib = self.Library
         if not preserveAutoSave and lib and lib.Toggles.SaveManager_AutoSave and lib.Toggles.SaveManager_AutoSave.Value then
@@ -1106,7 +1158,7 @@ local SaveManager = {} do
         if enabled then
             self:CancelAutoSaveTimer()
             self.CurrentConfig = "autosave"
-            local saveSuccess, saveErr = self:Save("autosave")
+            local saveSuccess, saveErr = self:Save("autosave", false, true)
             if not saveSuccess then
                 return false, saveErr
             end
@@ -1327,7 +1379,7 @@ local SaveManager = {} do
 
         self.AutoSaveDirty = false
         self.CurrentConfig = "autosave"
-        local ok, err = self:Save("autosave", true)
+        local ok, err = self:Save("autosave", true, true)
         if ok then
             self:SaveAutoSaveMetadata()
             self:DebugLog("AutoSave", "Flushed autosave")
@@ -1360,7 +1412,7 @@ local SaveManager = {} do
 
     -- Init
     function SaveManager:Initialize()
-        if self.Initialized then return end
+        if self.Initialized then return true end
         local lib = self.Library
         if not (lib and lib.OnObjectChanged and lib.OnObjectChanged.Event) then
             return false, "library event unavailable"
@@ -1380,6 +1432,8 @@ local SaveManager = {} do
                 self:MarkAutoSaveDirty()
             end
         end)
+
+        return true
     end
 
     -- Destroy
@@ -1425,9 +1479,14 @@ local SaveManager = {} do
         local encodedSuccess, encoded = pcall(HttpService.JSONEncode, HttpService, data)
         if not encodedSuccess then return false, "failed to encode autosave metadata" end
 
+        if self._lastMetaJson == encoded and isfile(path) then
+            return true
+        end
+
         local writeSuccess, writeErr = writeJsonFileAtomic(path, encoded)
         if not writeSuccess then return false, "failed to write autosave metadata: " .. tostring(writeErr) end
 
+        self._lastMetaJson = encoded
         return true
     end
 
@@ -1454,6 +1513,7 @@ local SaveManager = {} do
             warn("Failed to Load Autosave Metadata: " .. tostring(readErr or decodeErr or "invalid autosave metadata"))
             self.ManualAutoload = nil
             self.CurrentConfig = nil
+            self._lastMetaJson = nil
             safeDeleteFile(readPath)
             self.LoadingMetadata = false
             return false, readErr or decodeErr or "invalid autosave metadata"
@@ -1471,7 +1531,7 @@ local SaveManager = {} do
         local configToLoad = self.ManualAutoload or ((decoded.Enabled == true) and decoded.CurrentConfig or nil)
         if configToLoad and configToLoad ~= "" then
             self.CurrentConfig = configToLoad
-            local loaded, loadErr = self:Load(self.CurrentConfig)
+            local loaded, loadErr = self:Load(self.CurrentConfig, true)
             if not loaded then
                 warn("Failed to Restore Config: " .. tostring(loadErr))
                 if self.ManualAutoload == configToLoad then
