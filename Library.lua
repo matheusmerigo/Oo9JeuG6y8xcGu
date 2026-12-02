@@ -11043,21 +11043,8 @@ function Library:BuildDefaultSettingsTab(SettingsTab, Window, SaveManager, Proje
 
     local menuTab = SettingsTab:AddSingleCollapsibleTab("Left", "Menu", "rbxassetid://121879189012078")
 
-    menuTab:AddToggle("AutoShowUI", {
-        Text = "Auto Show UI",
-        Default = false,
-    })
-
     if not Library.IsMobile then
-        menuTab:AddToggle("KeybindMenuOpen", {
-            Default = Library.KeybindFrame.Visible,
-            Text = "Open Keybind Menu",
-            Callback = function(value)
-                Library.KeybindFrame.Visible = value
-            end,
-        })
-
-        menuTab:AddLabel("Menu Bind"):AddKeyPicker("MenuKeybind", {
+        menuTab:AddLabel("Menu"):AddKeyPicker("MenuKeybind", {
             Default = "U",
             NoUI = true,
             Text = "Menu keybind",
@@ -11068,6 +11055,21 @@ function Library:BuildDefaultSettingsTab(SettingsTab, Window, SaveManager, Proje
         if Window and Options.MenuKeybind and type(Window.SetToggleKeybind) == "function" then
             Window:SetToggleKeybind(Options.MenuKeybind)
         end
+    end
+
+    menuTab:AddToggle("AutoShowUI", {
+        Text = "Show UI",
+        Default = false,
+    })
+
+    if not Library.IsMobile then
+        menuTab:AddToggle("KeybindMenuOpen", {
+            Default = Library.KeybindFrame.Visible,
+            Text = "Key Bind Menu",
+            Callback = function(value)
+                Library.KeybindFrame.Visible = value
+            end,
+        })
     end
 
     menuTab:AddDropdown("DPIDropdown", {
