@@ -8398,7 +8398,9 @@ function Library:CreateWindow(WindowInfo)
             Description = select(3, ...)
         end
 
+        local TabRow
         local TabButton: TextButton
+        local TabIndicator
         local TabLabel
         local TabIcon
 
@@ -8408,12 +8410,33 @@ function Library:CreateWindow(WindowInfo)
 
         Icon = Library:GetCustomIcon(Icon)
         do
+            TabRow = New("Frame", {
+                BackgroundTransparency = 1,
+                Size = UDim2.new(1, 0, 0, 40),
+                Parent = Tabs,
+            })
+
             TabButton = New("TextButton", {
                 BackgroundColor3 = "MainColor",
                 BackgroundTransparency = 1,
-                Size = UDim2.new(1, 0, 0, 40),
+                Size = UDim2.fromScale(1, 1),
                 Text = "",
-                Parent = Tabs,
+                Parent = TabRow,
+            })
+
+            TabIndicator = New("Frame", {
+                AnchorPoint = Vector2.new(0, 0.5),
+                BackgroundColor3 = "TabIndicatorColor",
+                BackgroundTransparency = 1,
+                BorderSizePixel = 0,
+                Position = UDim2.new(0, 0, 0.5, 0),
+                Size = UDim2.fromOffset(2, 18),
+                ZIndex = 2,
+                Parent = TabRow,
+            })
+            New("UICorner", {
+                CornerRadius = UDim.new(1, 0),
+                Parent = TabIndicator,
             })
             local ButtonPadding = New("UIPadding", {
                 PaddingBottom = UDim.new(0, IsCompact and 6 or 11),
@@ -9445,6 +9468,9 @@ function Library:CreateWindow(WindowInfo)
             TweenService:Create(TabButton, Library.TweenInfo, {
                 BackgroundTransparency = 0,
             }):Play()
+            TweenService:Create(TabIndicator, Library.TweenInfo, {
+                BackgroundTransparency = 0,
+            }):Play()
             TweenService:Create(TabLabel, Library.TweenInfo, {
                 TextTransparency = 0,
             }):Play()
@@ -9470,6 +9496,9 @@ function Library:CreateWindow(WindowInfo)
             TweenService:Create(TabButton, Library.TweenInfo, {
                 BackgroundTransparency = 1,
             }):Play()
+            TweenService:Create(TabIndicator, Library.TweenInfo, {
+                BackgroundTransparency = 1,
+            }):Play()
             TweenService:Create(TabLabel, Library.TweenInfo, {
                 TextTransparency = 0.5,
             }):Play()
@@ -9491,7 +9520,7 @@ function Library:CreateWindow(WindowInfo)
         end
 
         function Tab:SetVisible(Visible: boolean)
-            TabButton.Visible = Visible
+            TabRow.Visible = Visible
 
             if not Visible and Window.ActiveTab == Tab then
                 Tab:Hide()
@@ -9520,8 +9549,8 @@ function Library:CreateWindow(WindowInfo)
             Library:RemoveTableReference(Window.Tabs, Name, Tab)
             Library:RemoveArrayItem(Window.TabButtons, TabButtonData)
 
-            if TabButton and TabButton.Parent then
-                TabButton:Destroy()
+            if TabRow and TabRow.Parent then
+                TabRow:Destroy()
             end
             if TabContainer and TabContainer.Parent then
                 TabContainer:Destroy()
@@ -9565,7 +9594,9 @@ function Library:CreateWindow(WindowInfo)
 
         Icon = Icon or "rbxassetid://113969619760808"
 
+        local TabRow
         local TabButton: TextButton
+        local TabIndicator
         local TabLabel
         local TabIcon
 
@@ -9573,12 +9604,33 @@ function Library:CreateWindow(WindowInfo)
 
         Icon = if Icon == "key" then KeyIcon else Library:GetCustomIcon(Icon)
         do
+            TabRow = New("Frame", {
+                BackgroundTransparency = 1,
+                Size = UDim2.new(1, 0, 0, 40),
+                Parent = Tabs,
+            })
+
             TabButton = New("TextButton", {
                 BackgroundColor3 = "MainColor",
                 BackgroundTransparency = 1,
-                Size = UDim2.new(1, 0, 0, 40),
+                Size = UDim2.fromScale(1, 1),
                 Text = "",
-                Parent = Tabs,
+                Parent = TabRow,
+            })
+
+            TabIndicator = New("Frame", {
+                AnchorPoint = Vector2.new(0, 0.5),
+                BackgroundColor3 = "TabIndicatorColor",
+                BackgroundTransparency = 1,
+                BorderSizePixel = 0,
+                Position = UDim2.new(0, 0, 0.5, 0),
+                Size = UDim2.fromOffset(2, 18),
+                ZIndex = 2,
+                Parent = TabRow,
+            })
+            New("UICorner", {
+                CornerRadius = UDim.new(1, 0),
+                Parent = TabIndicator,
             })
             local ButtonPadding = New("UIPadding", {
                 PaddingBottom = UDim.new(0, IsCompact and 6 or 11),
@@ -9745,6 +9797,9 @@ function Library:CreateWindow(WindowInfo)
             TweenService:Create(TabButton, Library.TweenInfo, {
                 BackgroundTransparency = 0,
             }):Play()
+            TweenService:Create(TabIndicator, Library.TweenInfo, {
+                BackgroundTransparency = 0,
+            }):Play()
             TweenService:Create(TabLabel, Library.TweenInfo, {
                 TextTransparency = 0,
             }):Play()
@@ -9771,6 +9826,9 @@ function Library:CreateWindow(WindowInfo)
             TweenService:Create(TabButton, Library.TweenInfo, {
                 BackgroundTransparency = 1,
             }):Play()
+            TweenService:Create(TabIndicator, Library.TweenInfo, {
+                BackgroundTransparency = 1,
+            }):Play()
             TweenService:Create(TabLabel, Library.TweenInfo, {
                 TextTransparency = 0.5,
             }):Play()
@@ -9792,7 +9850,7 @@ function Library:CreateWindow(WindowInfo)
         end
 
         function Tab:SetVisible(Visible: boolean)
-            TabButton.Visible = Visible
+            TabRow.Visible = Visible
 
             if not Visible and Window.ActiveTab == Tab then
                 Tab:Hide()
@@ -9817,8 +9875,8 @@ function Library:CreateWindow(WindowInfo)
             Library:RemoveTableReference(Window.Tabs, Name, Tab)
             Library:RemoveArrayItem(Window.TabButtons, TabButtonData)
 
-            if TabButton and TabButton.Parent then
-                TabButton:Destroy()
+            if TabRow and TabRow.Parent then
+                TabRow:Destroy()
             end
             if TabContainer and TabContainer.Parent then
                 TabContainer:Destroy()
