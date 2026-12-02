@@ -5092,6 +5092,8 @@ do
 
             Finished = Info.Finished,
             Numeric = Info.Numeric,
+            Compact = Info.Compact == true,
+            BoxWidth = tonumber(Info.BoxWidth) or 64,
             ClearTextOnFocus = Info.ClearTextOnFocus,
             ClearTextOnBlur = Info.ClearTextOnBlur,
             Placeholder = Info.Placeholder,
@@ -5177,10 +5179,23 @@ do
 
         function Input:RefreshLayout()
             local hasLabel = type(Input.Text) == "string" and Input.Text ~= ""
-            Holder.Size = UDim2.new(1, 0, 0, hasLabel and 39 or 21)
-            Label.Visible = hasLabel
-            Box.AnchorPoint = hasLabel and Vector2.new(0, 1) or Vector2.new(0, 0)
-            Box.Position = hasLabel and UDim2.fromScale(0, 1) or UDim2.fromOffset(0, 0)
+            if Input.Compact and hasLabel then
+                Holder.Size = UDim2.new(1, 0, 0, 21)
+                Label.Visible = true
+                Label.Size = UDim2.new(1, -Input.BoxWidth - 8, 1, 0)
+                Box.AnchorPoint = Vector2.new(1, 0)
+                Box.Position = UDim2.fromScale(1, 0)
+                Box.Size = UDim2.new(0, Input.BoxWidth, 0, 21)
+                Box.TextXAlignment = Enum.TextXAlignment.Center
+            else
+                Holder.Size = UDim2.new(1, 0, 0, hasLabel and 39 or 21)
+                Label.Visible = hasLabel
+                Label.Size = UDim2.new(1, 0, 0, 14)
+                Box.AnchorPoint = hasLabel and Vector2.new(0, 1) or Vector2.new(0, 0)
+                Box.Position = hasLabel and UDim2.fromScale(0, 1) or UDim2.fromOffset(0, 0)
+                Box.Size = UDim2.new(1, 0, 0, 21)
+                Box.TextXAlignment = Enum.TextXAlignment.Left
+            end
             Library:RefreshElementLayout(Groupbox)
         end
 
