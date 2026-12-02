@@ -7354,11 +7354,15 @@ function Library:Notify(...)
         Data.Persist = Info.Persist
         Data.Icon = Info.Icon
         Data.BigIcon = Info.BigIcon
+        if Data.BigIcon == nil and not Data.Icon then
+            Data.BigIcon = "rbxassetid://89555983404188"
+        end
         Data.IconColor = Info.IconColor
     else
         Data.Description = tostring(Info)
         Data.Time = select(2, ...) or 5
         Data.SoundId = select(3, ...)
+        Data.BigIcon = "rbxassetid://89555983404188"
     end
     Data.Destroyed = false
 
