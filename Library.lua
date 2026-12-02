@@ -10,7 +10,7 @@ local TextService: TextService = cloneref(game:GetService("TextService"))
 local Teams: Teams = cloneref(game:GetService("Teams"))
 local TweenService: TweenService = cloneref(game:GetService("TweenService"))
 local VirtualUser: VirtualUser = cloneref(game:GetService("VirtualUser"))
-local MarketplaceService: MarketplaceService = cloneref(game:GetService("MarketplaceService"))
+local HttpService: HttpService = cloneref(game:GetService("HttpService"))
 local UnpackFn = table.unpack or unpack
 local TextBoundsParams = Instance.new("GetTextBoundsParams")
 TextBoundsParams.RichText = true
@@ -1262,15 +1262,39 @@ function Library:GetGameName()
         return Library._GameName
     end
 
-    local ok, info = pcall(function()
-        return MarketplaceService:GetProductInfo(game.PlaceId)
-    end)
-    if ok and type(info) == "table" and type(info.Name) == "string" and info.Name ~= "" then
-        Library._GameName = info.Name
-        return info.Name
+    local gameId = game.GameId
+    if type(gameId) ~= "number" or gameId == 0 then
+        return ""
     end
 
-    return "Place " .. tostring(game.PlaceId)
+    local url = "https://games.roblox.com/v1/games?universeIds=" .. tostring(gameId)
+    local body = nil
+
+    if type(Library:GetHttpRequestFunction()) == "function" then
+        local ok, response = Library:HttpRequest({
+            Url = url,
+            Method = "GET",
+        })
+        if ok and type(response) == "table" and response.Success ~= false and type(response.Body) == "string" then
+            body = response.Body
+        end
+    else
+        local ok, fetched = pcall(game.HttpGet, game, url)
+        if ok and type(fetched) == "string" then
+            body = fetched
+        end
+    end
+
+    if type(body) == "string" and body ~= "" then
+        local decodeOk, decoded = pcall(HttpService.JSONDecode, HttpService, body)
+        local entry = decodeOk and type(decoded) == "table" and type(decoded.data) == "table" and decoded.data[1]
+        if type(entry) == "table" and type(entry.name) == "string" and entry.name ~= "" then
+            Library._GameName = entry.name
+            return entry.name
+        end
+    end
+
+    return ""
 end
 
 function Library:CreateNamedTaskLoop(Name, Func, ...)
@@ -10143,11 +10167,9 @@ function Library:CreateWindow(WindowInfo)
     end
 
     if WindowInfo.Footer == "" then
-        local fallbackFooter = "Place " .. tostring(game.PlaceId)
-        Window:SetFooter(fallbackFooter)
         Library:TaskSpawn(function()
             local gameName = Library:GetGameName()
-            if type(gameName) == "string" and gameName ~= "" and not Window.Destroyed and WindowInfo.Footer == fallbackFooter then
+            if type(gameName) == "string" and gameName ~= "" and not Window.Destroyed and WindowInfo.Footer == "" then
                 Window:SetFooter(gameName)
             end
         end)
