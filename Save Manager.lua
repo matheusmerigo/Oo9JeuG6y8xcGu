@@ -67,9 +67,6 @@ local SaveManager = {} do
     SaveManager.DebugEnabled = false
     SaveManager.DebugScopes = {}
 
-    local BaseIgnore = table.clone(SaveManager.Ignore)
-    local BaseIgnoreExport = table.clone(SaveManager.IgnoreExport)
-
     local function safeReadFile(path)
         if type(path) ~= "string" or path == "" or not isfile(path) then
             return false, nil, "invalid file"
@@ -400,48 +397,6 @@ local SaveManager = {} do
         }
     end
 
-    function SaveManager:CloneValue(value)
-        if type(value) ~= "table" then
-            return value
-        end
-
-        local cloned = {}
-        for key, nestedValue in next, value do
-            cloned[key] = self:CloneValue(nestedValue)
-        end
-        return cloned
-    end
-
-    function SaveManager:CloneShallowMap(source)
-        if type(source) ~= "table" then
-            return {}
-        end
-
-        local cloned = {}
-        for key, value in next, source do
-            cloned[key] = value
-        end
-        return cloned
-    end
-
-    function SaveManager:CloneBooleanKeyMap(source)
-        return self:CloneShallowMap(source)
-    end
-
-    function SaveManager:NormalizeControlSnapshot(snapshot)
-        if type(snapshot) ~= "table" then
-            return {
-                Toggles = {},
-                Options = {},
-            }
-        end
-
-        return {
-            Toggles = type(snapshot.Toggles) == "table" and snapshot.Toggles or {},
-            Options = type(snapshot.Options) == "table" and snapshot.Options or {},
-        }
-    end
-
     function SaveManager:GetCustomSavePayload(context, configName)
         local customSave = self.CustomSave
         if context == "export" then
@@ -630,8 +585,6 @@ local SaveManager = {} do
             addPath(table.concat(parts, "/", 1, idx))
         end
 
-        addPath(self:GetSettingsRootPath())
-
         if self:CheckSubFolder(false) then
             local subFolder = self:GetSubFolderPath()
             parts = subFolder:split("/")
@@ -690,15 +643,12 @@ local SaveManager = {} do
 
     -- Ignore list
     function SaveManager:SetIgnoreIndexes(list)
-        self.Ignore = self.Ignore or table.clone(BaseIgnore)
         for _, key in list do
             self.Ignore[key] = true
         end
     end
 
-    -- Set folder
-    function SaveManager:SetFolder(folder)
-        self.Folder = folder
+    local function rebuildFolderCache(self)
         self._foldersReady = false
         self._lastMetaJson = nil
         table.clear(self._lastSavedJson)
@@ -706,14 +656,16 @@ local SaveManager = {} do
         self._foldersReady = true
     end
 
+    -- Set folder
+    function SaveManager:SetFolder(folder)
+        self.Folder = folder
+        rebuildFolderCache(self)
+    end
+
     -- Set subfolder
     function SaveManager:SetSubFolder(folder)
         self.SubFolder = folder
-        self._foldersReady = false
-        self._lastMetaJson = nil
-        table.clear(self._lastSavedJson)
-        self:BuildFolderTree()
-        self._foldersReady = true
+        rebuildFolderCache(self)
     end
 
     -- Project config
@@ -753,16 +705,9 @@ local SaveManager = {} do
 
     -- Export ignore
     function SaveManager:SetIgnoreExportIndexes(list)
-        self.IgnoreExport = self.IgnoreExport or table.clone(BaseIgnoreExport)
         for _, key in list do
             self.IgnoreExport[key] = true
         end
-    end
-
-    -- Config path
-    function SaveManager:ResolvePath(name)
-        if not name or name == "" then return nil end
-        return self:GetSettingsPath(true) .. "/" .. name
     end
 
     -- Serialize
@@ -852,6 +797,11 @@ local SaveManager = {} do
         return true
     end
 
+    local InternalConfigFiles = {
+        autosave = true,
+        autosave_meta = true,
+    }
+
     local function validateConfigName(name, allowInternal)
         if type(name) ~= "string" or name == "" then
             return false, "no config file is selected"
@@ -859,7 +809,7 @@ local SaveManager = {} do
         if not name:match("^[%w _%-]+$") then
             return false, "invalid config name"
         end
-        if not allowInternal and (name == "autosave" or name == "autosave_meta") then
+        if not allowInternal and InternalConfigFiles[name] then
             return false, "invalid config name"
         end
         return true
@@ -931,8 +881,8 @@ local SaveManager = {} do
             rawText = fetched
         end
 
-        local success, decoded = pcall(HttpService.JSONDecode, HttpService, rawText)
-        if not success or type(decoded) ~= "table" then
+        local success, decoded = decodeJsonText(rawText)
+        if not success then
             return false, "invalid config json"
         end
 
@@ -1023,17 +973,10 @@ local SaveManager = {} do
     end
 
     -- Config list
-    local InternalConfigFiles = {
-        autosave = true,
-        autosave_meta = true,
-    }
-
     function SaveManager:RefreshConfigList()
         local success, data = pcall(function()
-            local list = {}
+            local list = listfiles(self:GetSettingsPath(true))
             local out = {}
-
-            list = listfiles(self:GetSettingsPath(true))
             if typeof(list) ~= "table" then list = {} end
 
             for i = 1, #list do
@@ -1071,25 +1014,6 @@ local SaveManager = {} do
         return ""
     end
 
-    -- Autoload load
-    function SaveManager:LoadAutoloadConfig()
-        local path = self:GetSettingsPath(true) .. "/autoload.txt"
-
-        if isfile(path) then
-            local successRead, name = safeReadFile(path)
-            if not successRead then return end
-
-            name = name:gsub("^%s*(.-)%s*$", "%1")
-            if name == "" then return end
-
-            local success, err = self:Load(name, true)
-            if not success then
-                warn("Failed to Load Autoload Config: " .. tostring(err))
-                self:DeleteAutoLoadConfig()
-            end
-        end
-    end
-
     -- Autoload save
     function SaveManager:SaveAutoloadConfig(name, preserveAutoSave)
         local validName, nameErr = validateConfigName(name, preserveAutoSave == true)
@@ -1109,7 +1033,7 @@ local SaveManager = {} do
         if not success then return false, "write file error: " .. tostring(err) end
 
         -- Manual autoload
-        if name and name ~= "none" and name ~= "" then
+        if name ~= "none" then
             self.ManualAutoload = name
             self:SaveAutoSaveMetadata()
         end
@@ -1151,7 +1075,6 @@ local SaveManager = {} do
     -- Autosave policy
     function SaveManager:ApplyAutoSavePolicy(enabled)
         if self.LoadingMetadata then
-            self:SaveAutoSaveMetadata()
             return true
         end
 
@@ -1239,19 +1162,22 @@ local SaveManager = {} do
     function SaveManager:BuildManagedConfigSection(tab)
         assert(self.Library, "Must set SaveManager.Library")
 
-        local section = tab
+        local function refreshConfigDropdown()
+            self.Library.Options.SaveManager_ConfigList:SetValues(self:RefreshConfigList())
+            self.Library.Options.SaveManager_ConfigList:SetValue(nil)
+        end
 
-        section:AddToggle("SaveManager_AutoSave", { Text = "Save Configuration", Default = false }):OnChanged(function()
+        tab:AddToggle("SaveManager_AutoSave", { Text = "Save Configuration", Default = false }):OnChanged(function()
             local success, err = self:ApplyAutoSavePolicy(self.Library.Toggles.SaveManager_AutoSave.Value)
             if not success then
                 warn("Failed to Update Autosave: " .. tostring(err))
             end
         end)
 
-        section:AddDivider()
+        tab:AddDivider()
 
-        section:AddInput("SaveManager_ConfigName", { Text = "Configuration Name" })
-        section:AddButton("Create", function()
+        tab:AddInput("SaveManager_ConfigName", { Text = "Configuration Name" })
+        tab:AddButton("Create", function()
             local name = self.Library.Options.SaveManager_ConfigName.Value
 
             if name:gsub(" ", "") == "" then
@@ -1265,14 +1191,13 @@ local SaveManager = {} do
                 return
             end
 
-            self.Library.Options.SaveManager_ConfigList:SetValues(self:RefreshConfigList())
-            self.Library.Options.SaveManager_ConfigList:SetValue(nil)
+            refreshConfigDropdown()
         end):AddButton("Reset", function()
             self:ResetConfig()
         end)
 
-        section:AddDropdown("SaveManager_ConfigList", { Text = "Configuration List", Values = self:RefreshConfigList(), AllowNull = true })
-        section:AddButton("Load", function()
+        tab:AddDropdown("SaveManager_ConfigList", { Text = "Configuration List", Values = self:RefreshConfigList(), AllowNull = true })
+        tab:AddButton("Load", function()
             local name = self.Library.Options.SaveManager_ConfigList.Value
 
             local success, err = self:Load(name)
@@ -1291,10 +1216,7 @@ local SaveManager = {} do
             end
         end)
 
-        section:AddButton("Refresh", function()
-            self.Library.Options.SaveManager_ConfigList:SetValues(self:RefreshConfigList())
-            self.Library.Options.SaveManager_ConfigList:SetValue(nil)
-        end):AddButton("Delete", function()
+        tab:AddButton("Refresh", refreshConfigDropdown):AddButton("Delete", function()
             local name = self.Library.Options.SaveManager_ConfigList.Value
 
             local success, err = self:Delete(name)
@@ -1303,11 +1225,10 @@ local SaveManager = {} do
                 return
             end
 
-            self.Library.Options.SaveManager_ConfigList:SetValues(self:RefreshConfigList())
-            self.Library.Options.SaveManager_ConfigList:SetValue(nil)
+            refreshConfigDropdown()
         end)
 
-        section:AddButton("Set Autoload", function()
+        tab:AddButton("Set Autoload", function()
             local name = self.Library.Options.SaveManager_ConfigList.Value
 
             local success, err = self:SaveAutoloadConfig(name)
@@ -1327,12 +1248,12 @@ local SaveManager = {} do
             self:UpdateAutoloadLabel("")
         end)
 
-        self.AutoloadConfigLabel = section:AddLabel("", false, true)
+        self.AutoloadConfigLabel = tab:AddLabel("", false, true)
         self:UpdateAutoloadLabel(self:GetAutoloadConfig())
 
-        section:AddDivider()
-        section:AddInput("Config_Paste_Box", { Text = "Paste Configuration", Placeholder = "JSON Code..." })
-        section:AddButton("Import", function()
+        tab:AddDivider()
+        tab:AddInput("Config_Paste_Box", { Text = "Paste Configuration", Placeholder = "JSON Code..." })
+        tab:AddButton("Import", function()
             local text = self.Library.Options.Config_Paste_Box and self.Library.Options.Config_Paste_Box.Value or ""
             local success, err = self:LoadConfigData(text)
             if not success then
@@ -1420,9 +1341,7 @@ local SaveManager = {} do
         self.Initialized = true
 
         if self._objectChangedConnection then
-            pcall(function()
-                self._objectChangedConnection:Disconnect()
-            end)
+            self._objectChangedConnection:Disconnect()
             self._objectChangedConnection = nil
         end
 
@@ -1446,9 +1365,7 @@ local SaveManager = {} do
         end
 
         if self._objectChangedConnection then
-            pcall(function()
-                self._objectChangedConnection:Disconnect()
-            end)
+            self._objectChangedConnection:Disconnect()
             self._objectChangedConnection = nil
         end
 
@@ -1497,14 +1414,13 @@ local SaveManager = {} do
         end
 
         local path = self:GetAutoSaveMetadataPath(true)
-        local readPath = path
 
-        if not isfile(readPath) then
+        if not isfile(path) then
             return true
         end
 
         self.LoadingMetadata = true
-        local readOk, rawMetadata, readErr = safeReadFile(readPath)
+        local readOk, rawMetadata, readErr = safeReadFile(path)
         local decodeOk, decoded, decodeErr = false, nil, nil
         if readOk then
             decodeOk, decoded, decodeErr = decodeJsonText(rawMetadata)
@@ -1514,7 +1430,7 @@ local SaveManager = {} do
             self.ManualAutoload = nil
             self.CurrentConfig = nil
             self._lastMetaJson = nil
-            safeDeleteFile(readPath)
+            safeDeleteFile(path)
             self.LoadingMetadata = false
             return false, readErr or decodeErr or "invalid autosave metadata"
         end
@@ -1539,7 +1455,7 @@ local SaveManager = {} do
                 end
                 self.CurrentConfig = nil
                 decoded.Enabled = false
-                safeDeleteFile(readPath)
+                safeDeleteFile(path)
             end
         end
 
@@ -1551,15 +1467,7 @@ local SaveManager = {} do
         self:DebugLog("Metadata", "Autosave metadata applied")
 
         -- Label sync
-        if self.AutoloadConfigLabel then
-            local labelConfig = self.ManualAutoload or (decoded.Enabled and self.CurrentConfig) or nil
-            if labelConfig and labelConfig ~= "" then
-                self.AutoloadConfigLabel:SetText("Autoload: " .. labelConfig)
-                self.AutoloadConfigLabel:SetVisible(true)
-            else
-                self.AutoloadConfigLabel:SetVisible(false)
-            end
-        end
+        self:UpdateAutoloadLabel(self.ManualAutoload or (decoded.Enabled and self.CurrentConfig) or nil)
 
         self.LoadingMetadata = false
         return true
