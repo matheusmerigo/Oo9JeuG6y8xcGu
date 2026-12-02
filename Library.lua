@@ -134,7 +134,7 @@ local Library = {
         TabIndicatorColor = Color3.fromHex("ffff00"),
         OutlineColor = Color3.fromRGB(40, 40, 40),
         FontColor = Color3.new(1, 1, 1),
-        Font = Font.fromEnum(Enum.Font.Code),
+        Font = Font.fromEnum(Enum.Font.BuilderSans),
 
         RedColor = Color3.fromRGB(255, 50, 50),
         DarkColor = Color3.new(0, 0, 0),
@@ -225,7 +225,7 @@ local Templates = {
         GlobalSearch = false,
         CornerRadius = 4,
         NotifySide = "Right",
-        Font = Enum.Font.RobotoMono,
+        Font = Enum.Font.BuilderSans,
         ToggleKeybind = Enum.KeyCode.RightControl,
         MobileButtonsSide = "Left",
         ShowToggleButton = false,
@@ -9567,7 +9567,7 @@ function Library:CreateWindow(WindowInfo)
             TitleLabel.TextSize         = 14
             TitleLabel.TextXAlignment   = Enum.TextXAlignment.Left
             TitleLabel.TextYAlignment   = Enum.TextYAlignment.Center
-            TitleLabel.Font             = Enum.Font.GothamBold
+            TitleLabel.Font             = Enum.Font.BuilderSansBold
             TitleLabel.Parent           = TextFrame
             Library:AddToRegistry(TitleLabel, { TextColor3 = "FontColor" })
 
