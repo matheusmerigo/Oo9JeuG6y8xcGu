@@ -283,6 +283,7 @@ local Templates = {
         ShowMetrics = true,
         ShowLogs = true,
         ShowClearButton = true,
+        IdleAsset = "rbxassetid://96374194428433",
         MaxLogs = 5,
         Visible = true,
     },
@@ -4839,10 +4840,29 @@ do
             Parent = StatusCard,
         })
 
+        local IdleHolder = New("Frame", {
+            BackgroundTransparency = 1,
+            Size = UDim2.new(1, 0, 0, 26),
+            Visible = true,
+            Parent = StatusCard,
+        })
+        New("ImageLabel", {
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            BackgroundTransparency = 1,
+            Image = Info.IdleAsset or "rbxassetid://96374194428433",
+            ImageColor3 = "FontColor",
+            ImageTransparency = 0.35,
+            Position = UDim2.fromScale(0.5, 0.5),
+            ScaleType = Enum.ScaleType.Fit,
+            Size = UDim2.fromOffset(22, 22),
+            Parent = IdleHolder,
+        })
+
         local ActionRow = New("Frame", {
             AutomaticSize = Enum.AutomaticSize.Y,
             BackgroundTransparency = 1,
             Size = UDim2.new(1, 0, 0, 16),
+            Visible = false,
             Parent = StatusCard,
         })
         local Dot = New("Frame", {
@@ -5002,6 +5022,7 @@ do
         end
 
         local cached = {
+            Idle = nil,
             DotColor = nil,
             Timer = nil,
             Detail = nil,
@@ -5034,11 +5055,14 @@ do
                 DetailLabel.Size = timerText ~= "" and UDim2.new(1, -65, 0, 0) or UDim2.new(1, -13, 0, 0)
             end
 
-            local actionText = (type(state.Detail) == "string" and state.Detail ~= "")
-                and state.Detail
-                or ((type(state.Task) == "string" and state.Task ~= "" and state.Task ~= "Idle")
-                    and state.Task
-                    or "Waiting for activity...")
+            local hasCustomDetail = type(state.Detail) == "string"
+                and state.Detail ~= ""
+                and state.Detail ~= "Waiting for activity..."
+            local hasCustomTask = type(state.Task) == "string"
+                and state.Task ~= ""
+                and state.Task ~= "Idle"
+            local actionText = hasCustomDetail and state.Detail
+                or (hasCustomTask and state.Task or "")
             local detailText = EscapeRichText(actionText)
             if cached.Detail ~= detailText then
                 cached.Detail = detailText
@@ -5074,6 +5098,7 @@ do
                 ProgressHolder.Visible = false
             end
 
+            local hasMetrics = false
             if StatusPanel.ShowMetrics then
                 local metricLines = {}
                 for _, key in state.MetricOrder do
@@ -5087,13 +5112,15 @@ do
                     end
                 end
                 local metricsText = table.concat(metricLines, "\n")
+                hasMetrics = metricsText ~= ""
                 if cached.Metrics ~= metricsText then
                     cached.Metrics = metricsText
                     MetricsLabel.Text = metricsText
-                    MetricsSection.Visible = metricsText ~= ""
+                    MetricsSection.Visible = hasMetrics
                 end
             end
 
+            local hasLogs = false
             if StatusPanel.ShowLogs and LogLabel and LogsSection then
                 local logLines = {}
                 local totalLogs = #state.Logs
@@ -5109,12 +5136,26 @@ do
                     ))
                 end
                 local logsText = table.concat(logLines, "\n")
+                hasLogs = logsText ~= ""
                 if cached.Logs ~= logsText then
                     cached.Logs = logsText
                     LogLabel.Text = logsText
-                    LogsSection.Visible = logsText ~= ""
+                    LogsSection.Visible = hasLogs
                 end
             end
+
+            local isIdle = stateName == "Idle"
+                and actionText == ""
+                and targetText == ""
+                and type(state.Progress) ~= "number"
+                and timerText == ""
+                and not hasMetrics
+                and not hasLogs
+            if cached.Idle ~= isIdle then
+                cached.Idle = isIdle
+                IdleHolder.Visible = isIdle
+            end
+            ActionRow.Visible = (not isIdle) and (actionText ~= "" or timerText ~= "" or stateName ~= "Idle")
         end
 
         function StatusPanel:SetVisible(Visible: boolean)
