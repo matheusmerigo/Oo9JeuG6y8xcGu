@@ -4865,22 +4865,11 @@ do
             Visible = false,
             Parent = StatusCard,
         })
-        local Dot = New("Frame", {
-            BackgroundColor3 = STATUS_DOT_COLORS.Idle,
-            Position = UDim2.fromOffset(0, 5),
-            Size = UDim2.fromOffset(7, 7),
-            Parent = ActionRow,
-        })
-        New("UICorner", {
-            CornerRadius = UDim.new(1, 0),
-            Parent = Dot,
-        })
 
         local DetailLabel = New("TextLabel", {
             AutomaticSize = Enum.AutomaticSize.Y,
             BackgroundTransparency = 1,
-            Position = UDim2.fromOffset(13, 0),
-            Size = UDim2.new(1, -65, 0, 0),
+            Size = UDim2.new(1, 0, 0, 0),
             Text = "",
             TextSize = 13,
             TextTransparency = 0.15,
@@ -5023,7 +5012,6 @@ do
 
         local cached = {
             Idle = nil,
-            DotColor = nil,
             Timer = nil,
             Detail = nil,
             Target = nil,
@@ -5040,19 +5028,13 @@ do
 
             local state = Library.StatusState
             local stateName = tostring(state.State or "Idle")
-            local dotColor = STATUS_DOT_COLORS[stateName] or Library.Scheme.AccentColor
-
-            if cached.DotColor ~= dotColor then
-                cached.DotColor = dotColor
-                Dot.BackgroundColor3 = dotColor
-            end
 
             local timerText = state.StartedAt and FormatElapsed(os.clock() - state.StartedAt) or ""
             if cached.Timer ~= timerText then
                 cached.Timer = timerText
                 TimerLabel.Text = timerText
                 TimerLabel.Visible = timerText ~= ""
-                DetailLabel.Size = timerText ~= "" and UDim2.new(1, -65, 0, 0) or UDim2.new(1, -13, 0, 0)
+                DetailLabel.Size = timerText ~= "" and UDim2.new(1, -56, 0, 0) or UDim2.new(1, 0, 0, 0)
             end
 
             local hasCustomDetail = type(state.Detail) == "string"
