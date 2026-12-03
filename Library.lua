@@ -7828,9 +7828,13 @@ do
             Parent = Holder,
         })
 
+        local collapseToken = 0
+        local arrowTween = nil
+
         function self:ApplyCollapse()
+            collapseToken += 1
+            local token = collapseToken
             local IsOpen = not self.Collapsed
-            local CollapseTweenInfo = TweenInfo.new(0.35, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
 
             if IsOpen then
                 Holder.ClipsDescendants = true
@@ -7839,15 +7843,15 @@ do
                     DividerLine.Visible = not self.HideDivider
                 end
 
-                task.delay(CollapseTweenInfo.Time, function()
-                    if not self.Collapsed then
+                task.delay(0.22, function()
+                    if collapseToken == token and not self.Collapsed then
                         Holder.ClipsDescendants = false
                     end
                 end)
             else
                 Holder.ClipsDescendants = true
-                task.delay(CollapseTweenInfo.Time, function()
-                    if self.Collapsed then
+                task.delay(0.18, function()
+                    if collapseToken == token and self.Collapsed then
                         Container.Visible = false
                         if DividerLine then
                             DividerLine.Visible = false
@@ -7859,10 +7863,13 @@ do
             self:Resize()
             DeferredResize(self)
 
-            local Icon = self.Collapsed and ArrowIcon or ArrowDownIcon
-            Arrow.Image = Icon.Url
-            Arrow.ImageRectOffset = Icon.ImageRectOffset
-            Arrow.ImageRectSize = Icon.ImageRectSize
+            if arrowTween then
+                arrowTween:Cancel()
+            end
+            arrowTween = TweenService:Create(Arrow, TweenInfo.new(0.2, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+                Rotation = self.Collapsed and 180 or 0,
+            })
+            arrowTween:Play()
         end
 
         CollapseButton.MouseButton1Click:Connect(function()
@@ -7875,11 +7882,10 @@ do
             Container.Visible = false
             if DividerLine then DividerLine.Visible = false end
             Holder.ClipsDescendants = true
+            Arrow.Rotation = 180
             task.defer(function()
                 Holder.Size = UDim2.new(1, 0, 0, 34)
-                Arrow.Image = ArrowIcon.Url
-                Arrow.ImageRectOffset = ArrowIcon.ImageRectOffset
-                Arrow.ImageRectSize = ArrowIcon.ImageRectSize
+                Arrow.Rotation = 180
             end)
         elseif DividerLine and self.HideDivider then
             DividerLine.Visible = false
@@ -9532,11 +9538,13 @@ function Library:CreateWindow(WindowInfo)
 
             function Groupbox:Resize(Instant)
                 local TargetH = 34
-                local Duration = 0.35
+                local Duration = 0.18
+                local Easing = Enum.EasingStyle.Quad
 
                 if not self.Collapsed then
                     TargetH = math.round((GroupboxList.AbsoluteContentSize.Y / Library.DPIScale) + 49)
-                    Duration = 0.40
+                    Duration = 0.22
+                    Easing = Enum.EasingStyle.Quint
                 end
 
                 if Groupbox.SizeTween then
@@ -9548,7 +9556,7 @@ function Library:CreateWindow(WindowInfo)
                 if Instant then
                     GroupboxHolder.Size = TargetSize
                 else
-                    local CollapseTweenInfo = TweenInfo.new(Duration, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+                    local CollapseTweenInfo = TweenInfo.new(Duration, Easing, Enum.EasingDirection.Out)
                     Groupbox.SizeTween = TweenService:Create(GroupboxHolder, CollapseTweenInfo, {
                         Size = TargetSize
                     })
