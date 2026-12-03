@@ -295,6 +295,7 @@ local Templates = {
         ClearTextOnFocus = true,
         ClearTextOnBlur = false,
         Placeholder = "",
+        TextXAlignment = Enum.TextXAlignment.Left,
         AllowEmpty = true,
         EmptyReset = "---",
 
@@ -5761,6 +5762,7 @@ do
             ClearTextOnFocus = Info.ClearTextOnFocus,
             ClearTextOnBlur = Info.ClearTextOnBlur,
             Placeholder = Info.Placeholder,
+            TextXAlignment = Info.TextXAlignment,
             AllowEmpty = Info.AllowEmpty,
             EmptyReset = Info.EmptyReset,
 
@@ -5858,7 +5860,7 @@ do
                 Box.AnchorPoint = hasLabel and Vector2.new(0, 1) or Vector2.new(0, 0)
                 Box.Position = hasLabel and UDim2.fromScale(0, 1) or UDim2.fromOffset(0, 0)
                 Box.Size = UDim2.new(1, 0, 0, 21)
-                Box.TextXAlignment = Enum.TextXAlignment.Left
+                Box.TextXAlignment = Input.TextXAlignment or Enum.TextXAlignment.Left
             end
             Library:RefreshElementLayout(Groupbox)
         end
