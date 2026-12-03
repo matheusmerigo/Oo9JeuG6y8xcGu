@@ -4812,7 +4812,7 @@ do
             Parent = Holder,
         })
 
-        -- Unified status card
+        -- Minimal status card (action only, no title/subtitle)
         local StatusCard = New("Frame", {
             BackgroundColor3 = "MainColor",
             AutomaticSize = Enum.AutomaticSize.Y,
@@ -4839,55 +4839,46 @@ do
             Parent = StatusCard,
         })
 
-        local HeaderRow = New("Frame", {
+        local ActionRow = New("Frame", {
+            AutomaticSize = Enum.AutomaticSize.Y,
             BackgroundTransparency = 1,
             Size = UDim2.new(1, 0, 0, 16),
             Parent = StatusCard,
         })
         local Dot = New("Frame", {
-            AnchorPoint = Vector2.new(0, 0.5),
             BackgroundColor3 = STATUS_DOT_COLORS.Idle,
-            Position = UDim2.fromScale(0, 0.5),
+            Position = UDim2.fromOffset(0, 5),
             Size = UDim2.fromOffset(7, 7),
-            Parent = HeaderRow,
+            Parent = ActionRow,
         })
         New("UICorner", {
             CornerRadius = UDim.new(1, 0),
             Parent = Dot,
         })
 
-        local HeaderLabel = New("TextLabel", {
+        local DetailLabel = New("TextLabel", {
+            AutomaticSize = Enum.AutomaticSize.Y,
             BackgroundTransparency = 1,
             Position = UDim2.fromOffset(13, 0),
-            Size = UDim2.new(1, -65, 1, 0),
+            Size = UDim2.new(1, -65, 0, 0),
             Text = "",
             TextSize = 13,
+            TextTransparency = 0.15,
+            TextWrapped = true,
             TextXAlignment = Enum.TextXAlignment.Left,
-            Parent = HeaderRow,
+            Parent = ActionRow,
         })
         local TimerLabel = New("TextLabel", {
             AnchorPoint = Vector2.new(1, 0),
             BackgroundTransparency = 1,
             Position = UDim2.fromScale(1, 0),
-            Size = UDim2.new(0, 52, 1, 0),
+            Size = UDim2.new(0, 52, 0, 16),
             Text = "",
             TextSize = 12,
             TextTransparency = 0.45,
             TextXAlignment = Enum.TextXAlignment.Right,
             Visible = false,
-            Parent = HeaderRow,
-        })
-
-        local DetailLabel = New("TextLabel", {
-            AutomaticSize = Enum.AutomaticSize.Y,
-            BackgroundTransparency = 1,
-            Size = UDim2.new(1, 0, 0, 0),
-            Text = "",
-            TextSize = 13,
-            TextTransparency = 0.25,
-            TextWrapped = true,
-            TextXAlignment = Enum.TextXAlignment.Left,
-            Parent = StatusCard,
+            Parent = ActionRow,
         })
 
         local TargetLabel = New("TextLabel", {
@@ -4944,7 +4935,7 @@ do
             Parent = ProgressFill,
         })
 
-        -- Metrics section (inside the same card)
+        -- Metrics section (hidden when empty)
         local MetricsSection = New("Frame", {
             AutomaticSize = Enum.AutomaticSize.Y,
             BackgroundTransparency = 1,
@@ -4975,58 +4966,28 @@ do
             Parent = MetricsSection,
         })
 
-        -- Activity log section (inside the same card)
-        local LogHeader
+        -- Activity log section (no subtitle, hidden when empty)
+        local LogsSection
         local LogLabel
-        local hasClearButton = Info.ShowClearButton ~= false
         if StatusPanel.ShowLogs then
+            LogsSection = New("Frame", {
+                AutomaticSize = Enum.AutomaticSize.Y,
+                BackgroundTransparency = 1,
+                Size = UDim2.new(1, 0, 0, 0),
+                Visible = false,
+                Parent = StatusCard,
+            })
+            New("UIListLayout", {
+                Padding = UDim.new(0, 5),
+                Parent = LogsSection,
+            })
             New("Frame", {
                 BackgroundColor3 = "OutlineColor",
                 BackgroundTransparency = 0.35,
                 BorderSizePixel = 0,
                 Size = UDim2.new(1, 0, 0, 1),
-                Parent = StatusCard,
+                Parent = LogsSection,
             })
-
-            LogHeader = New("Frame", {
-                BackgroundTransparency = 1,
-                Size = UDim2.new(1, 0, 0, 14),
-                Visible = hasClearButton,
-                Parent = StatusCard,
-            })
-            New("TextLabel", {
-                BackgroundTransparency = 1,
-                Size = UDim2.new(1, -44, 1, 0),
-                Text = "History",
-                TextSize = 11,
-                TextTransparency = 0.45,
-                TextXAlignment = Enum.TextXAlignment.Left,
-                Parent = LogHeader,
-            })
-
-            if hasClearButton then
-                local ClearBtn = New("TextButton", {
-                    AnchorPoint = Vector2.new(1, 0),
-                    BackgroundTransparency = 1,
-                    Position = UDim2.fromScale(1, 0),
-                    Size = UDim2.new(0, 40, 1, 0),
-                    Text = "Clear",
-                    TextSize = 11,
-                    TextTransparency = 0.4,
-                    TextXAlignment = Enum.TextXAlignment.Right,
-                    Parent = LogHeader,
-                })
-                ClearBtn.MouseEnter:Connect(function()
-                    ClearBtn.TextTransparency = 0
-                end)
-                ClearBtn.MouseLeave:Connect(function()
-                    ClearBtn.TextTransparency = 0.4
-                end)
-                ClearBtn.MouseButton1Click:Connect(function()
-                    Library:ClearStatusLogs()
-                end)
-            end
-
             LogLabel = New("TextLabel", {
                 AutomaticSize = Enum.AutomaticSize.Y,
                 BackgroundTransparency = 1,
@@ -5036,12 +4997,11 @@ do
                 TextTransparency = 0.2,
                 TextWrapped = true,
                 TextXAlignment = Enum.TextXAlignment.Left,
-                Parent = StatusCard,
+                Parent = LogsSection,
             })
         end
 
         local cached = {
-            Header = nil,
             DotColor = nil,
             Timer = nil,
             Detail = nil,
@@ -5050,7 +5010,6 @@ do
             ProgressText = nil,
             Metrics = nil,
             Logs = nil,
-            HasLogs = nil,
         }
 
         function StatusPanel:Refresh()
@@ -5060,7 +5019,6 @@ do
 
             local state = Library.StatusState
             local stateName = tostring(state.State or "Idle")
-            local colorHex = STATUS_TEXT_COLORS[stateName] or "#FFFFFF"
             local dotColor = STATUS_DOT_COLORS[stateName] or Library.Scheme.AccentColor
 
             if cached.DotColor ~= dotColor then
@@ -5068,35 +5026,20 @@ do
                 Dot.BackgroundColor3 = dotColor
             end
 
-            local taskName = tostring(state.Task or "Idle")
-            local headerText
-            if taskName == stateName then
-                headerText = string.format(
-                    "<font color='#8E8E8E'>Status:</font>  <font color='%s'><b>%s</b></font>",
-                    colorHex,
-                    EscapeRichText(stateName)
-                )
-            else
-                headerText = string.format(
-                    "<font color='#8E8E8E'>Status:</font>  <b>%s</b> <font color='%s'>• %s</font>",
-                    EscapeRichText(taskName),
-                    colorHex,
-                    EscapeRichText(stateName)
-                )
-            end
-            if cached.Header ~= headerText then
-                cached.Header = headerText
-                HeaderLabel.Text = headerText
-            end
-
             local timerText = state.StartedAt and FormatElapsed(os.clock() - state.StartedAt) or ""
             if cached.Timer ~= timerText then
                 cached.Timer = timerText
                 TimerLabel.Text = timerText
                 TimerLabel.Visible = timerText ~= ""
+                DetailLabel.Size = timerText ~= "" and UDim2.new(1, -65, 0, 0) or UDim2.new(1, -13, 0, 0)
             end
 
-            local detailText = EscapeRichText(state.Detail or "Waiting for activity...")
+            local actionText = (type(state.Detail) == "string" and state.Detail ~= "")
+                and state.Detail
+                or ((type(state.Task) == "string" and state.Task ~= "" and state.Task ~= "Idle")
+                    and state.Task
+                    or "Waiting for activity...")
+            local detailText = EscapeRichText(actionText)
             if cached.Detail ~= detailText then
                 cached.Detail = detailText
                 DetailLabel.Text = detailText
@@ -5151,7 +5094,7 @@ do
                 end
             end
 
-            if StatusPanel.ShowLogs and LogLabel then
+            if StatusPanel.ShowLogs and LogLabel and LogsSection then
                 local logLines = {}
                 local totalLogs = #state.Logs
                 local startIdx = math.max(1, totalLogs - StatusPanel.MaxLogs + 1)
@@ -5165,18 +5108,11 @@ do
                         EscapeRichText(entry.Text)
                     ))
                 end
-                local hasLogs = #logLines > 0
-                if cached.HasLogs ~= hasLogs then
-                    cached.HasLogs = hasLogs
-                    if LogHeader then
-                        LogHeader.Visible = hasClearButton or hasLogs
-                    end
-                end
-                local logsText = hasLogs and table.concat(logLines, "\n")
-                    or "<font color='#787878'>No recent activity.</font>"
+                local logsText = table.concat(logLines, "\n")
                 if cached.Logs ~= logsText then
                     cached.Logs = logsText
                     LogLabel.Text = logsText
+                    LogsSection.Visible = logsText ~= ""
                 end
             end
         end
