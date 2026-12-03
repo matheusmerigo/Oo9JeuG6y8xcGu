@@ -1645,6 +1645,38 @@ function Library:ClearStatusLogs()
     scheduleStatusRefresh()
 end
 
+function Library:FormatStatusText()
+    local state = Library.StatusState
+    local lines = {}
+    local taskName = tostring(state.Task or "Idle")
+    local stateName = tostring(state.State or "Idle")
+    if taskName == stateName then
+        table.insert(lines, string.format("[%s]", stateName))
+    else
+        table.insert(lines, string.format("[%s - %s]", taskName, stateName))
+    end
+    if type(state.Detail) == "string" and state.Detail ~= "" then
+        table.insert(lines, state.Detail)
+    end
+    if type(state.Target) == "string" and state.Target ~= "" then
+        table.insert(lines, "Target: " .. state.Target)
+    end
+    for _, key in state.MetricOrder do
+        local val = state.Metrics[key]
+        if val ~= nil then
+            table.insert(lines, string.format("%s: %s", tostring(key), tostring(val)))
+        end
+    end
+    if #state.Logs > 0 then
+        table.insert(lines, "Activity:")
+        for i = #state.Logs, 1, -1 do
+            local entry = state.Logs[i]
+            table.insert(lines, string.format("[%s] %s", tostring(entry.Time), tostring(entry.Text)))
+        end
+    end
+    return table.concat(lines, "\n")
+end
+
 function Library:RegisterFeature(Config)
     assert(type(Config) == "table" and type(Config.Name) == "string" and Config.Name ~= "", "Feature Name required")
 
@@ -5054,12 +5086,18 @@ do
                 Dot.BackgroundColor3 = dotColor
             end
 
-            local headerText = string.format(
-                "<b>%s</b>  <font color='%s'>• %s</font>",
-                EscapeRichText(state.Task or "Idle"),
-                colorHex,
-                EscapeRichText(stateName)
-            )
+            local taskName = tostring(state.Task or "Idle")
+            local headerText
+            if taskName == stateName then
+                headerText = string.format("<b>%s</b>", EscapeRichText(stateName))
+            else
+                headerText = string.format(
+                    "<b>%s</b>  <font color='%s'>• %s</font>",
+                    EscapeRichText(taskName),
+                    colorHex,
+                    EscapeRichText(stateName)
+                )
+            end
             if cached.Header ~= headerText then
                 cached.Header = headerText
                 HeaderLabel.Text = headerText
