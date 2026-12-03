@@ -10773,6 +10773,8 @@ function Library:CreateWindow(WindowInfo)
 
     local visibilityToken = 0
     local visibilityTween = nil
+    local targetWindowSize = nil
+    local origWindowClips = nil
 
     function Window:SetVisible(Value: boolean)
         if Window.Destroyed then
@@ -10789,33 +10791,81 @@ function Library:CreateWindow(WindowInfo)
             visibilityTween = nil
         end
 
+        WindowScale.Scale = Library.DPIScale
+
         if Value then
-            WindowScale.Scale = Library.DPIScale * 0.94
-            MainFrame.Visible = true
+            local fullSize = targetWindowSize or MainFrame.Size
+            targetWindowSize = fullSize
+            if origWindowClips == nil then
+                origWindowClips = MainFrame.ClipsDescendants
+            end
+            MainFrame.ClipsDescendants = true
+
+            if not MainFrame.Visible then
+                MainFrame.Size = UDim2.new(
+                    fullSize.X.Scale,
+                    fullSize.X.Offset,
+                    fullSize.Y.Scale * 0.92,
+                    math.round(fullSize.Y.Offset * 0.92)
+                )
+                MainFrame.Visible = true
+            end
+
             visibilityTween = TweenService:Create(
-                WindowScale,
-                TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
-                { Scale = Library.DPIScale }
+                MainFrame,
+                TweenInfo.new(0.2, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
+                { Size = fullSize }
             )
+            visibilityTween.Completed:Connect(function()
+                if visibilityToken == token and not Window.Destroyed and Window.Visible then
+                    MainFrame.Size = fullSize
+                    MainFrame.ClipsDescendants = origWindowClips == true
+                    origWindowClips = nil
+                    targetWindowSize = nil
+                end
+            end)
             visibilityTween:Play()
             Window:SetActive()
         else
             if MainFrame.Visible then
+                local fullSize = targetWindowSize or MainFrame.Size
+                targetWindowSize = fullSize
+                if origWindowClips == nil then
+                    origWindowClips = MainFrame.ClipsDescendants
+                end
+                MainFrame.ClipsDescendants = true
+
+                local collapsedSize = UDim2.new(
+                    fullSize.X.Scale,
+                    fullSize.X.Offset,
+                    fullSize.Y.Scale * 0.92,
+                    math.round(fullSize.Y.Offset * 0.92)
+                )
                 visibilityTween = TweenService:Create(
-                    WindowScale,
+                    MainFrame,
                     TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
-                    { Scale = Library.DPIScale * 0.95 }
+                    { Size = collapsedSize }
                 )
                 visibilityTween.Completed:Connect(function()
                     if visibilityToken == token and not Window.Destroyed and not Window.Visible then
                         MainFrame.Visible = false
-                        WindowScale.Scale = Library.DPIScale
+                        MainFrame.Size = fullSize
+                        MainFrame.ClipsDescendants = origWindowClips == true
+                        origWindowClips = nil
+                        targetWindowSize = nil
                     end
                 end)
                 visibilityTween:Play()
             else
                 MainFrame.Visible = false
-                WindowScale.Scale = Library.DPIScale
+                if targetWindowSize then
+                    MainFrame.Size = targetWindowSize
+                    targetWindowSize = nil
+                end
+                if origWindowClips ~= nil then
+                    MainFrame.ClipsDescendants = origWindowClips == true
+                    origWindowClips = nil
+                end
             end
         end
 
