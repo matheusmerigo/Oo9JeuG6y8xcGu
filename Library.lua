@@ -59,6 +59,20 @@ local Library = {
     Notifications = {},
     Dialogues = {},
     ActiveDialog = nil,
+    StatusPanels = {},
+    StatusState = {
+        Task = "Idle",
+        State = "Idle",
+        Detail = "Waiting for activity...",
+        Target = nil,
+        Progress = nil,
+        ProgressText = nil,
+        StartedAt = nil,
+        Metrics = {},
+        MetricOrder = {},
+        Logs = {},
+        MaxLogs = 6,
+    },
 
     Corners = setmetatable({}, { __mode = "v" }),
 
@@ -263,6 +277,13 @@ local Templates = {
 
         Risky = false,
         Disabled = false,
+        Visible = true,
+    },
+    StatusPanel = {
+        ShowMetrics = true,
+        ShowLogs = true,
+        ShowClearButton = true,
+        MaxLogs = 5,
         Visible = true,
     },
     Input = {
@@ -1349,6 +1370,281 @@ function Library:Thread(Name, Func, Enabled, ...)
     return nil
 end
 
+local STATUS_TEXT_COLORS = {
+    Idle = "#969696",
+    Running = "#50DC78",
+    Searching = "#FFFF00",
+    Moving = "#5AAFFF",
+    Waiting = "#FFAF41",
+    Error = "#FF5050",
+    Success = "#50DC78",
+}
+
+local STATUS_DOT_COLORS = {
+    Idle = Color3.fromHex("969696"),
+    Running = Color3.fromHex("50DC78"),
+    Searching = Color3.fromHex("FFFF00"),
+    Moving = Color3.fromHex("5AAFFF"),
+    Waiting = Color3.fromHex("FFAF41"),
+    Error = Color3.fromHex("FF5050"),
+    Success = Color3.fromHex("50DC78"),
+}
+
+local LOG_LEVEL_COLORS = {
+    info = "#D8D8D8",
+    success = "#50DC78",
+    warn = "#FFFF00",
+    error = "#FF5050",
+}
+
+local function EscapeRichText(str): string
+    local escaped = tostring(str or ""):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;")
+    return escaped
+end
+
+local function FormatElapsed(seconds)
+    local total = math.max(math.floor(tonumber(seconds) or 0), 0)
+    local h = math.floor(total / 3600)
+    local m = math.floor((total % 3600) / 60)
+    local s = total % 60
+    if h > 0 then
+        return string.format("%02d:%02d:%02d", h, m, s)
+    end
+    return string.format("%02d:%02d", m, s)
+end
+
+local statusRefreshThread = nil
+local statusClockThread = nil
+
+local function refreshStatusPanels()
+    if Library.Unloaded then
+        return
+    end
+
+    for _, panel in Library.StatusPanels do
+        if type(panel) == "table" and type(panel.Refresh) == "function" then
+            pcall(panel.Refresh, panel)
+        end
+    end
+end
+
+local function ensureStatusClock()
+    if statusClockThread or Library.Unloaded then
+        return
+    end
+    if Library.StatusState.StartedAt == nil or #Library.StatusPanels == 0 then
+        return
+    end
+
+    statusClockThread = task.spawn(function()
+        while not Library.Unloaded and Library.StatusState.StartedAt ~= nil and #Library.StatusPanels > 0 do
+            task.wait(1)
+            if Library.Unloaded or Library.StatusState.StartedAt == nil or #Library.StatusPanels == 0 then
+                break
+            end
+            refreshStatusPanels()
+        end
+        statusClockThread = nil
+    end)
+end
+
+local function scheduleStatusRefresh()
+    if Library.Unloaded then
+        return
+    end
+    ensureStatusClock()
+    if statusRefreshThread then
+        return
+    end
+
+    statusRefreshThread = task.delay(0.08, function()
+        statusRefreshThread = nil
+        refreshStatusPanels()
+    end)
+end
+
+function Library:GetStatus()
+    return Library.StatusState
+end
+
+function Library:SetStatus(Info)
+    local state = Library.StatusState
+    if type(Info) == "string" then
+        Info = {
+            State = "Running",
+            Detail = Info,
+        }
+    elseif type(Info) ~= "table" then
+        return
+    end
+
+    local prevTask = state.Task
+    local nextState = type(Info.State) == "string" and Info.State ~= "" and Info.State or "Running"
+    local nextTask = type(Info.Task) == "string" and Info.Task ~= "" and Info.Task or (if nextState == "Idle" then "Idle" else state.Task)
+
+    state.Task = nextTask
+    state.State = nextState
+    if Info.Detail ~= nil then
+        state.Detail = tostring(Info.Detail)
+    elseif nextState == "Idle" then
+        state.Detail = "Waiting for activity..."
+    end
+
+    if Info.Target == false or Info.Target == "" then
+        state.Target = nil
+    elseif Info.Target ~= nil then
+        state.Target = tostring(Info.Target)
+    else
+        state.Target = nil
+    end
+
+    if type(Info.Progress) == "number" then
+        state.Progress = math.clamp(Info.Progress, 0, 1)
+        state.ProgressText = Info.ProgressText ~= nil and tostring(Info.ProgressText) or nil
+    else
+        state.Progress = nil
+        state.ProgressText = nil
+    end
+
+    if nextState == "Idle" then
+        state.StartedAt = nil
+    elseif prevTask ~= nextTask or state.StartedAt == nil then
+        state.StartedAt = os.clock()
+    end
+
+    scheduleStatusRefresh()
+end
+
+function Library:UpdateStatus(Patch)
+    if type(Patch) ~= "table" then
+        return
+    end
+
+    local state = Library.StatusState
+    if type(Patch.Task) == "string" and Patch.Task ~= "" then
+        if state.Task ~= Patch.Task then
+            state.StartedAt = os.clock()
+        end
+        state.Task = Patch.Task
+    end
+    if type(Patch.State) == "string" and Patch.State ~= "" then
+        state.State = Patch.State
+        if Patch.State == "Idle" then
+            state.StartedAt = nil
+        elseif state.StartedAt == nil then
+            state.StartedAt = os.clock()
+        end
+    end
+    if Patch.Detail ~= nil then
+        state.Detail = tostring(Patch.Detail)
+    end
+    if Patch.Target == false or Patch.Target == "" then
+        state.Target = nil
+    elseif Patch.Target ~= nil then
+        state.Target = tostring(Patch.Target)
+    end
+    if Patch.Progress == false then
+        state.Progress = nil
+        state.ProgressText = nil
+    elseif type(Patch.Progress) == "number" then
+        state.Progress = math.clamp(Patch.Progress, 0, 1)
+    end
+    if Patch.ProgressText == false or Patch.ProgressText == "" then
+        state.ProgressText = nil
+    elseif Patch.ProgressText ~= nil then
+        state.ProgressText = tostring(Patch.ProgressText)
+    end
+
+    scheduleStatusRefresh()
+end
+
+function Library:ClearStatus(TaskName)
+    local state = Library.StatusState
+    if TaskName ~= nil and state.Task ~= TaskName then
+        return
+    end
+
+    state.Task = "Idle"
+    state.State = "Idle"
+    state.Detail = "Waiting for activity..."
+    state.Target = nil
+    state.Progress = nil
+    state.ProgressText = nil
+    state.StartedAt = nil
+
+    scheduleStatusRefresh()
+end
+
+function Library:SetStatusMetric(Key, Value)
+    if type(Key) ~= "string" or Key == "" then
+        return
+    end
+
+    local state = Library.StatusState
+    if Value == nil then
+        state.Metrics[Key] = nil
+        Library:RemoveArrayItem(state.MetricOrder, Key)
+    else
+        if state.Metrics[Key] == nil then
+            table.insert(state.MetricOrder, Key)
+        end
+        state.Metrics[Key] = Value
+    end
+
+    scheduleStatusRefresh()
+end
+
+function Library:IncrementStatusMetric(Key, Delta)
+    if type(Key) ~= "string" or Key == "" then
+        return
+    end
+
+    local current = tonumber(Library.StatusState.Metrics[Key]) or 0
+    Library:SetStatusMetric(Key, current + (tonumber(Delta) or 1))
+end
+
+function Library:ClearStatusMetrics()
+    local state = Library.StatusState
+    table.clear(state.Metrics)
+    table.clear(state.MetricOrder)
+    scheduleStatusRefresh()
+end
+
+function Library:PushStatusLog(Message, Level)
+    if Message == nil then
+        return
+    end
+
+    local text = tostring(Message)
+    if text == "" then
+        return
+    end
+
+    local state = Library.StatusState
+    local level = type(Level) == "string" and Level:lower() or "info"
+    if not LOG_LEVEL_COLORS[level] then
+        level = "info"
+    end
+
+    table.insert(state.Logs, {
+        Time = os.date("%H:%M:%S"),
+        Text = text,
+        Level = level,
+    })
+
+    local maxKeep = math.max(tonumber(state.MaxLogs) or 6, 1)
+    while #state.Logs > maxKeep do
+        table.remove(state.Logs, 1)
+    end
+
+    scheduleStatusRefresh()
+end
+
+function Library:ClearStatusLogs()
+    table.clear(Library.StatusState.Logs)
+    scheduleStatusRefresh()
+end
+
 function Library:RegisterFeature(Config)
     assert(type(Config) == "table" and type(Config.Name) == "string" and Config.Name ~= "", "Feature Name required")
 
@@ -1359,12 +1655,14 @@ function Library:RegisterFeature(Config)
     local active = false
 
     local function makeContext(token)
+        local function isTokenActive()
+            return not Library.Unloaded and currentToken == token and (not toggle or toggle.Value == true)
+        end
+
         return {
             Name = name,
             Token = token,
-            IsActive = function()
-                return not Library.Unloaded and currentToken == token and (not toggle or toggle.Value == true)
-            end,
+            IsActive = isTokenActive,
             Connect = function(signal, fn)
                 return Library:ConnectSignalGroup(name, signal, fn)
             end,
@@ -1372,6 +1670,49 @@ function Library:RegisterFeature(Config)
                 return Library:CreateNamedTaskLoop(name, function()
                     fn(makeContext(token))
                 end)
+            end,
+            SetStatus = function(info)
+                if not isTokenActive() then
+                    return
+                end
+                if type(info) == "string" then
+                    Library:SetStatus({ Task = name, State = "Running", Detail = info })
+                elseif type(info) == "table" then
+                    local payload = table.clone(info)
+                    payload.Task = payload.Task or name
+                    Library:SetStatus(payload)
+                end
+            end,
+            UpdateStatus = function(patch)
+                if not isTokenActive() or type(patch) ~= "table" then
+                    return
+                end
+                local payload = table.clone(patch)
+                if Library.StatusState.Task == "Idle" and not payload.Task then
+                    payload.Task = name
+                end
+                Library:UpdateStatus(payload)
+            end,
+            ClearStatus = function()
+                Library:ClearStatus(name)
+            end,
+            SetMetric = function(key, value)
+                if not isTokenActive() then
+                    return
+                end
+                Library:SetStatusMetric(key, value)
+            end,
+            IncrementMetric = function(key, delta)
+                if not isTokenActive() then
+                    return
+                end
+                Library:IncrementStatusMetric(key, delta)
+            end,
+            Log = function(message, level)
+                if not isTokenActive() then
+                    return
+                end
+                Library:PushStatusLog(message, level)
             end,
         }
     end
@@ -1388,6 +1729,7 @@ function Library:RegisterFeature(Config)
                 Library:WarnAsyncThrottled("FeatureStop:" .. name, err)
             end
         end
+        Library:ClearStatus(name)
     end
 
     local function enable()
@@ -3300,6 +3642,15 @@ function Library:Unload()
         end)
     end
 
+    if statusRefreshThread then
+        pcall(task.cancel, statusRefreshThread)
+        statusRefreshThread = nil
+    end
+    if statusClockThread then
+        pcall(task.cancel, statusClockThread)
+        statusClockThread = nil
+    end
+
     table.clear(Library.Tabs)
     Library:ClearRegistries()
     table.clear(Library.UnloadSignals)
@@ -3307,7 +3658,21 @@ function Library:Unload()
     table.clear(Library.ContextMenus)
     table.clear(Library.Notifications)
     table.clear(Library.Dialogues)
+    table.clear(Library.StatusPanels)
     table.clear(Library.Windows)
+
+    if Library.StatusState then
+        Library.StatusState.Task = "Idle"
+        Library.StatusState.State = "Idle"
+        Library.StatusState.Detail = "Waiting for activity..."
+        Library.StatusState.Target = nil
+        Library.StatusState.Progress = nil
+        Library.StatusState.ProgressText = nil
+        Library.StatusState.StartedAt = nil
+        table.clear(Library.StatusState.Metrics)
+        table.clear(Library.StatusState.MetricOrder)
+        table.clear(Library.StatusState.Logs)
+    end
 
     -- Clear globals
     if getgenv().MidgardSaveManager then getgenv().MidgardSaveManager = nil end
@@ -4378,6 +4743,441 @@ do
         end
 
         return Label
+    end
+
+    function Funcs:AddStatusPanel(Idx, Info)
+        if typeof(Idx) == "table" then
+            Info = Idx
+            Idx = nil
+        end
+        Info = Library:Validate(Info or {}, Templates.StatusPanel)
+
+        local Groupbox = self
+        local Container = Groupbox.Container
+        local maxLogs = math.max(tonumber(Info.MaxLogs) or 5, 1)
+        if maxLogs > (tonumber(Library.StatusState.MaxLogs) or 6) then
+            Library.StatusState.MaxLogs = maxLogs
+        end
+
+        local StatusPanel = {
+            Visible = Info.Visible ~= false,
+            ShowMetrics = Info.ShowMetrics ~= false,
+            ShowLogs = Info.ShowLogs ~= false,
+            MaxLogs = maxLogs,
+            Idx = Idx,
+            Type = "StatusPanel",
+        }
+
+        local Holder = New("Frame", {
+            BackgroundTransparency = 1,
+            AutomaticSize = Enum.AutomaticSize.Y,
+            Size = UDim2.new(1, 0, 0, 0),
+            Visible = StatusPanel.Visible,
+            Parent = Container,
+        })
+        New("UIListLayout", {
+            Padding = UDim.new(0, 6),
+            Parent = Holder,
+        })
+
+        -- Status card
+        local StatusCard = New("Frame", {
+            BackgroundColor3 = "MainColor",
+            AutomaticSize = Enum.AutomaticSize.Y,
+            Size = UDim2.new(1, 0, 0, 0),
+            Parent = Holder,
+        })
+        table.insert(
+            Library.Corners,
+            New("UICorner", {
+                CornerRadius = UDim.new(0, Library.CornerRadius / 2),
+                Parent = StatusCard,
+            })
+        )
+        Library:AddOutline(StatusCard)
+        New("UIPadding", {
+            PaddingBottom = UDim.new(0, 8),
+            PaddingLeft = UDim.new(0, 8),
+            PaddingRight = UDim.new(0, 8),
+            PaddingTop = UDim.new(0, 8),
+            Parent = StatusCard,
+        })
+        New("UIListLayout", {
+            Padding = UDim.new(0, 5),
+            Parent = StatusCard,
+        })
+
+        local HeaderRow = New("Frame", {
+            BackgroundTransparency = 1,
+            Size = UDim2.new(1, 0, 0, 16),
+            Parent = StatusCard,
+        })
+        local Dot = New("Frame", {
+            AnchorPoint = Vector2.new(0, 0.5),
+            BackgroundColor3 = STATUS_DOT_COLORS.Idle,
+            Position = UDim2.fromScale(0, 0.5),
+            Size = UDim2.fromOffset(8, 8),
+            Parent = HeaderRow,
+        })
+        New("UICorner", {
+            CornerRadius = UDim.new(1, 0),
+            Parent = Dot,
+        })
+
+        local HeaderLabel = New("TextLabel", {
+            BackgroundTransparency = 1,
+            Position = UDim2.fromOffset(14, 0),
+            Size = UDim2.new(1, -66, 1, 0),
+            Text = "",
+            TextSize = 14,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            Parent = HeaderRow,
+        })
+        local TimerLabel = New("TextLabel", {
+            AnchorPoint = Vector2.new(1, 0),
+            BackgroundTransparency = 1,
+            Position = UDim2.fromScale(1, 0),
+            Size = UDim2.new(0, 52, 1, 0),
+            Text = "",
+            TextSize = 12,
+            TextTransparency = 0.45,
+            TextXAlignment = Enum.TextXAlignment.Right,
+            Visible = false,
+            Parent = HeaderRow,
+        })
+
+        local DetailLabel = New("TextLabel", {
+            AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1,
+            Size = UDim2.new(1, 0, 0, 0),
+            Text = "",
+            TextSize = 13,
+            TextTransparency = 0.2,
+            TextWrapped = true,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            Parent = StatusCard,
+        })
+
+        local TargetLabel = New("TextLabel", {
+            AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1,
+            Size = UDim2.new(1, 0, 0, 0),
+            Text = "",
+            TextSize = 12,
+            TextTransparency = 0.35,
+            TextWrapped = true,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            Visible = false,
+            Parent = StatusCard,
+        })
+
+        local ProgressHolder = New("Frame", {
+            AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1,
+            Size = UDim2.new(1, 0, 0, 0),
+            Visible = false,
+            Parent = StatusCard,
+        })
+        New("UIListLayout", {
+            Padding = UDim.new(0, 3),
+            Parent = ProgressHolder,
+        })
+        local ProgressTextLabel = New("TextLabel", {
+            BackgroundTransparency = 1,
+            Size = UDim2.new(1, 0, 0, 14),
+            Text = "",
+            TextSize = 12,
+            TextTransparency = 0.3,
+            TextXAlignment = Enum.TextXAlignment.Right,
+            Visible = false,
+            Parent = ProgressHolder,
+        })
+        local ProgressBar = New("Frame", {
+            BackgroundColor3 = "BackgroundColor",
+            ClipsDescendants = true,
+            Size = UDim2.new(1, 0, 0, 5),
+            Parent = ProgressHolder,
+        })
+        New("UICorner", {
+            CornerRadius = UDim.new(1, 0),
+            Parent = ProgressBar,
+        })
+        local ProgressFill = New("Frame", {
+            BackgroundColor3 = "TabIndicatorColor",
+            Size = UDim2.fromScale(0, 1),
+            Parent = ProgressBar,
+        })
+        New("UICorner", {
+            CornerRadius = UDim.new(1, 0),
+            Parent = ProgressFill,
+        })
+
+        -- Metrics card
+        local MetricsCard = New("Frame", {
+            BackgroundColor3 = "MainColor",
+            AutomaticSize = Enum.AutomaticSize.Y,
+            Size = UDim2.new(1, 0, 0, 0),
+            Visible = false,
+            Parent = Holder,
+        })
+        table.insert(
+            Library.Corners,
+            New("UICorner", {
+                CornerRadius = UDim.new(0, Library.CornerRadius / 2),
+                Parent = MetricsCard,
+            })
+        )
+        Library:AddOutline(MetricsCard)
+        New("UIPadding", {
+            PaddingBottom = UDim.new(0, 7),
+            PaddingLeft = UDim.new(0, 8),
+            PaddingRight = UDim.new(0, 8),
+            PaddingTop = UDim.new(0, 7),
+            Parent = MetricsCard,
+        })
+        local MetricsLabel = New("TextLabel", {
+            AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1,
+            Size = UDim2.new(1, 0, 0, 0),
+            Text = "",
+            TextSize = 13,
+            TextWrapped = true,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            Parent = MetricsCard,
+        })
+
+        -- Activity log card
+        local LogCard
+        local LogLabel
+        if StatusPanel.ShowLogs then
+            LogCard = New("Frame", {
+                BackgroundColor3 = "MainColor",
+                AutomaticSize = Enum.AutomaticSize.Y,
+                Size = UDim2.new(1, 0, 0, 0),
+                Parent = Holder,
+            })
+            table.insert(
+                Library.Corners,
+                New("UICorner", {
+                    CornerRadius = UDim.new(0, Library.CornerRadius / 2),
+                    Parent = LogCard,
+                })
+            )
+            Library:AddOutline(LogCard)
+            New("UIPadding", {
+                PaddingBottom = UDim.new(0, 7),
+                PaddingLeft = UDim.new(0, 8),
+                PaddingRight = UDim.new(0, 8),
+                PaddingTop = UDim.new(0, 7),
+                Parent = LogCard,
+            })
+            New("UIListLayout", {
+                Padding = UDim.new(0, 4),
+                Parent = LogCard,
+            })
+
+            local LogHeader = New("Frame", {
+                BackgroundTransparency = 1,
+                Size = UDim2.new(1, 0, 0, 16),
+                Parent = LogCard,
+            })
+            New("TextLabel", {
+                BackgroundTransparency = 1,
+                Size = UDim2.new(1, -44, 1, 0),
+                Text = "<b>Activity</b>",
+                TextSize = 12,
+                TextTransparency = 0.35,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                Parent = LogHeader,
+            })
+
+            if Info.ShowClearButton ~= false then
+                local ClearBtn = New("TextButton", {
+                    AnchorPoint = Vector2.new(1, 0),
+                    BackgroundTransparency = 1,
+                    Position = UDim2.fromScale(1, 0),
+                    Size = UDim2.new(0, 40, 1, 0),
+                    Text = "Clear",
+                    TextSize = 12,
+                    TextTransparency = 0.4,
+                    TextXAlignment = Enum.TextXAlignment.Right,
+                    Parent = LogHeader,
+                })
+                ClearBtn.MouseEnter:Connect(function()
+                    ClearBtn.TextTransparency = 0
+                end)
+                ClearBtn.MouseLeave:Connect(function()
+                    ClearBtn.TextTransparency = 0.4
+                end)
+                ClearBtn.MouseButton1Click:Connect(function()
+                    Library:ClearStatusLogs()
+                end)
+            end
+
+            LogLabel = New("TextLabel", {
+                AutomaticSize = Enum.AutomaticSize.Y,
+                BackgroundTransparency = 1,
+                Size = UDim2.new(1, 0, 0, 0),
+                Text = "",
+                TextSize = 12,
+                TextTransparency = 0.2,
+                TextWrapped = true,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                Parent = LogCard,
+            })
+        end
+
+        local cached = {
+            Header = nil,
+            DotColor = nil,
+            Timer = nil,
+            Detail = nil,
+            Target = nil,
+            Progress = nil,
+            ProgressText = nil,
+            Metrics = nil,
+            Logs = nil,
+        }
+
+        function StatusPanel:Refresh()
+            if Library.Unloaded then
+                return
+            end
+
+            local state = Library.StatusState
+            local stateName = tostring(state.State or "Idle")
+            local colorHex = STATUS_TEXT_COLORS[stateName] or "#FFFFFF"
+            local dotColor = STATUS_DOT_COLORS[stateName] or Library.Scheme.AccentColor
+
+            if cached.DotColor ~= dotColor then
+                cached.DotColor = dotColor
+                Dot.BackgroundColor3 = dotColor
+            end
+
+            local headerText = string.format(
+                "<b>%s</b>  <font color='%s'>• %s</font>",
+                EscapeRichText(state.Task or "Idle"),
+                colorHex,
+                EscapeRichText(stateName)
+            )
+            if cached.Header ~= headerText then
+                cached.Header = headerText
+                HeaderLabel.Text = headerText
+            end
+
+            local timerText = state.StartedAt and FormatElapsed(os.clock() - state.StartedAt) or ""
+            if cached.Timer ~= timerText then
+                cached.Timer = timerText
+                TimerLabel.Text = timerText
+                TimerLabel.Visible = timerText ~= ""
+            end
+
+            local detailText = EscapeRichText(state.Detail or "Waiting for activity...")
+            if cached.Detail ~= detailText then
+                cached.Detail = detailText
+                DetailLabel.Text = detailText
+            end
+
+            local targetText = (type(state.Target) == "string" and state.Target ~= "")
+                and ("<b>Target:</b> " .. EscapeRichText(state.Target))
+                or ""
+            if cached.Target ~= targetText then
+                cached.Target = targetText
+                TargetLabel.Text = targetText
+                TargetLabel.Visible = targetText ~= ""
+            end
+
+            if type(state.Progress) == "number" then
+                local p = math.clamp(state.Progress, 0, 1)
+                if cached.Progress ~= p then
+                    cached.Progress = p
+                    ProgressFill.Size = UDim2.fromScale(p, 1)
+                end
+                local pText = state.ProgressText and EscapeRichText(state.ProgressText)
+                    or string.format("%d%%", math.floor(p * 100 + 0.5))
+                if cached.ProgressText ~= pText then
+                    cached.ProgressText = pText
+                    ProgressTextLabel.Text = pText
+                    ProgressTextLabel.Visible = true
+                end
+                ProgressHolder.Visible = true
+            elseif cached.Progress ~= nil then
+                cached.Progress = nil
+                cached.ProgressText = nil
+                ProgressHolder.Visible = false
+            end
+
+            if StatusPanel.ShowMetrics then
+                local metricLines = {}
+                for _, key in state.MetricOrder do
+                    local val = state.Metrics[key]
+                    if val ~= nil then
+                        table.insert(metricLines, string.format(
+                            "<b>%s:</b> %s",
+                            EscapeRichText(key),
+                            EscapeRichText(tostring(val))
+                        ))
+                    end
+                end
+                local metricsText = table.concat(metricLines, "\n")
+                if cached.Metrics ~= metricsText then
+                    cached.Metrics = metricsText
+                    MetricsLabel.Text = metricsText
+                    MetricsCard.Visible = metricsText ~= ""
+                end
+            end
+
+            if StatusPanel.ShowLogs and LogLabel then
+                local logLines = {}
+                local totalLogs = #state.Logs
+                local startIdx = math.max(1, totalLogs - StatusPanel.MaxLogs + 1)
+                for i = totalLogs, startIdx, -1 do
+                    local entry = state.Logs[i]
+                    local lvlColor = LOG_LEVEL_COLORS[entry.Level] or LOG_LEVEL_COLORS.info
+                    table.insert(logLines, string.format(
+                        "<font color='#808080'>[%s]</font> <font color='%s'>%s</font>",
+                        EscapeRichText(entry.Time),
+                        lvlColor,
+                        EscapeRichText(entry.Text)
+                    ))
+                end
+                local logsText = #logLines > 0 and table.concat(logLines, "\n")
+                    or "<font color='#808080'>No activity yet.</font>"
+                if cached.Logs ~= logsText then
+                    cached.Logs = logsText
+                    LogLabel.Text = logsText
+                end
+            end
+        end
+
+        function StatusPanel:SetVisible(Visible: boolean)
+            StatusPanel.Visible = Visible
+            Library:RefreshElementLayout(Groupbox, Holder, StatusPanel.Visible)
+        end
+
+        local lastHeight = -1
+        Holder:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+            local h = math.floor(Holder.AbsoluteSize.Y)
+            if h ~= lastHeight then
+                lastHeight = h
+                Groupbox:Resize()
+            end
+        end)
+
+        StatusPanel.Holder = Holder
+        StatusPanel._DestroyExtra = function()
+            Library:RemoveArrayItem(Library.StatusPanels, StatusPanel)
+        end
+
+        table.insert(Library.StatusPanels, StatusPanel)
+        table.insert(Groupbox.Elements, StatusPanel)
+        Library:BindComponentLifecycle(StatusPanel, Groupbox, nil, nil)
+
+        StatusPanel:Refresh()
+        ensureStatusClock()
+        Groupbox:Resize()
+
+        return StatusPanel
     end
 
     function Funcs:AddButton(...)
@@ -9092,30 +9892,30 @@ function Library:CreateWindow(WindowInfo)
                     gb:Resize()
                 end
             end)
-            gb:MakeCollapsible(true, true)
+            gb:MakeCollapsible(if Info.StartCollapsed ~= nil then Info.StartCollapsed else true, true)
             gb:Resize()
             return tb
         end
 
-        function Tab:AddLeftCollapsibleTabbox(Name, IconName)
-            return Tab:AddCollapsibleTabbox({ Side = 1, Name = Name, IconName = IconName })
+        function Tab:AddLeftCollapsibleTabbox(Name, IconName, StartCollapsed)
+            return Tab:AddCollapsibleTabbox({ Side = 1, Name = Name, IconName = IconName, StartCollapsed = StartCollapsed })
         end
 
-        function Tab:AddRightCollapsibleTabbox(Name, IconName)
-            return Tab:AddCollapsibleTabbox({ Side = 2, Name = Name, IconName = IconName })
+        function Tab:AddRightCollapsibleTabbox(Name, IconName, StartCollapsed)
+            return Tab:AddCollapsibleTabbox({ Side = 2, Name = Name, IconName = IconName, StartCollapsed = StartCollapsed })
         end
 
-        function Tab:AddSingleCollapsibleTab(Side, Title, AssetId, InnerTitle)
+        function Tab:AddSingleCollapsibleTab(Side, Title, AssetId, InnerTitle, StartCollapsed)
             local tb = Side == "Left"
-                and Tab:AddLeftCollapsibleTabbox(Title, AssetId)
-                or Tab:AddRightCollapsibleTabbox(Title, AssetId)
+                and Tab:AddLeftCollapsibleTabbox(Title, AssetId, StartCollapsed)
+                or Tab:AddRightCollapsibleTabbox(Title, AssetId, StartCollapsed)
             return tb:AddTab(InnerTitle or "", AssetId)
         end
 
-        function Tab:AddCollapsibleTabs(Side, Title, AssetId, InnerSpecs)
+        function Tab:AddCollapsibleTabs(Side, Title, AssetId, InnerSpecs, StartCollapsed)
             local tb = Side == "Left"
-                and Tab:AddLeftCollapsibleTabbox(Title, AssetId)
-                or Tab:AddRightCollapsibleTabbox(Title, AssetId)
+                and Tab:AddLeftCollapsibleTabbox(Title, AssetId, StartCollapsed)
+                or Tab:AddRightCollapsibleTabbox(Title, AssetId, StartCollapsed)
             local innerTabs = {}
             for _, spec in ipairs(InnerSpecs or {}) do
                 innerTabs[spec.Key] = tb:AddTab(spec.Title or "", spec.Asset or AssetId)
@@ -9129,8 +9929,8 @@ function Library:CreateWindow(WindowInfo)
                 for _, spec in ipairs((Layout and Layout[side]) or {}) do
                     if spec.When ~= false then
                         local tb = side == "Left"
-                            and Tab:AddLeftCollapsibleTabbox(spec.Title or spec.Key, spec.Asset)
-                            or Tab:AddRightCollapsibleTabbox(spec.Title or spec.Key, spec.Asset)
+                            and Tab:AddLeftCollapsibleTabbox(spec.Title or spec.Key, spec.Asset, spec.StartCollapsed)
+                            or Tab:AddRightCollapsibleTabbox(spec.Title or spec.Key, spec.Asset, spec.StartCollapsed)
                         result[side][spec.Key] = tb:AddTab(spec.InnerTitle or "", spec.Asset)
                     end
                 end
