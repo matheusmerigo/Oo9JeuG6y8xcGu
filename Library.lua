@@ -953,10 +953,15 @@ function Library:UpdateColorsUsingRegistry()
     end
 end
 
+local dpiScaleToken = 0
+
 function Library:SetDPIScale(DPIScale: number)
     if type(DPIScale) ~= "number" or DPIScale <= 0 then
         return
     end
+
+    dpiScaleToken += 1
+    local token = dpiScaleToken
 
     Library.DPIScale = DPIScale / 100
     Library.MinSize = Library.OriginalMinSize * Library.DPIScale
@@ -974,7 +979,6 @@ function Library:SetDPIScale(DPIScale: number)
         end
     end
 
-    -- Wait one frame so Roblox applies UIScale + AbsoluteContentSize before resizing containers
     task.spawn(function()
         RunService.RenderStepped:Wait()
         if Library.Unloaded then
@@ -987,8 +991,7 @@ function Library:SetDPIScale(DPIScale: number)
             end
         end
 
-        RunService.RenderStepped:Wait()
-        if Library.Unloaded then
+        if dpiScaleToken ~= token then
             return
         end
 
