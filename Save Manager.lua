@@ -6,6 +6,7 @@ local clonefunction = (clonefunction or copyfunction or function(func)
 end)
 
 local HttpService: HttpService = cloneref(game:GetService("HttpService"))
+local Players: Players = cloneref(game:GetService("Players"))
 local isfolder, isfile, listfiles = isfolder, isfile, listfiles
 local unpackFn = table.unpack or unpack
 
@@ -145,7 +146,7 @@ local SaveManager = {} do
 
     do
         local ok, plr = pcall(function()
-            return game:GetService("Players").LocalPlayer
+            return Players.LocalPlayer
         end)
         SaveManager.SubFolder = (ok and plr and plr.Name) or ""
     end
@@ -285,7 +286,6 @@ local SaveManager = {} do
 
                 local value = data.value
                 if object.SpecialType == "Player" then
-                    local Players = game:GetService("Players")
                     if data.multi then
                         if typeof(value) == "table" then
                             local resolved = {}
