@@ -964,6 +964,12 @@ function Library:SetDPIScale(DPIScale: number)
     for _, UIScale in Library.Scales do
         if UIScale and UIScale.Parent then
             UIScale.Scale = Library.DPIScale
+            local parent = UIScale.Parent
+            if parent:IsA("GuiObject") then
+                local pos = parent.Position
+                parent.Position = UDim2.new(pos.X.Scale, pos.X.Offset + 1, pos.Y.Scale, pos.Y.Offset)
+                parent.Position = pos
+            end
         end
     end
 
