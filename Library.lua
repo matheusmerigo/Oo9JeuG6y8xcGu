@@ -954,37 +954,51 @@ function Library:UpdateColorsUsingRegistry()
 end
 
 function Library:SetDPIScale(DPIScale: number)
+    if type(DPIScale) ~= "number" or DPIScale <= 0 then
+        return
+    end
+
     Library.DPIScale = DPIScale / 100
     Library.MinSize = Library.OriginalMinSize * Library.DPIScale
 
     for _, UIScale in Library.Scales do
-        UIScale.Scale = Library.DPIScale
-    end
-
-    for _, Option in Options do
-        if Option.Type == "Dropdown" then
-            Option:RecalculateListSize()
+        if UIScale and UIScale.Parent then
+            UIScale.Scale = Library.DPIScale
         end
     end
 
-    for _, Notification in Library.Notifications do
-        Notification:Resize()
-    end
+    -- Wait one frame so AbsoluteContentSize reflects the new UIScale before resizing containers
+    task.spawn(function()
+        RunService.RenderStepped:Wait()
+        if Library.Unloaded then
+            return
+        end
 
-    for _, Tab in Library.Tabs do
-        if Tab.Groupboxes then
-            for _, Groupbox in Tab.Groupboxes do
-                if Groupbox.Resize then Groupbox:Resize() end
+        for _, Option in Options do
+            if Option.Type == "Dropdown" then
+                Option:RecalculateListSize()
             end
         end
-        if Tab.Tabboxes then
-            for _, Tabbox in Tab.Tabboxes do
-                if Tabbox.ActiveTab and Tabbox.ActiveTab.Resize then
-                    Tabbox.ActiveTab:Resize()
+
+        for _, Notification in Library.Notifications do
+            Notification:Resize()
+        end
+
+        for _, Tab in Library.Tabs do
+            if Tab.Groupboxes then
+                for _, Groupbox in Tab.Groupboxes do
+                    if Groupbox.Resize then Groupbox:Resize(true) end
+                end
+            end
+            if Tab.Tabboxes then
+                for _, Tabbox in Tab.Tabboxes do
+                    if Tabbox.ActiveTab and Tabbox.ActiveTab.Resize then
+                        Tabbox.ActiveTab:Resize()
+                    end
                 end
             end
         end
-    end
+    end)
 end
 
 function Library:GiveSignal(Connection)
