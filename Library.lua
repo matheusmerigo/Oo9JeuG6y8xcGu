@@ -8293,13 +8293,11 @@ function Library:CreateWindow(WindowInfo)
                 Parent = MainFrame,
             })
         )
-        table.insert(
-            Library.Scales,
-            New("UIScale", {
-                Scale = Library.DPIScale,
-                Parent = MainFrame,
-            })
-        )
+        local WindowScale = New("UIScale", {
+            Scale = Library.DPIScale,
+            Parent = MainFrame,
+        })
+        table.insert(Library.Scales, WindowScale)
         Library:AddOutline(MainFrame)
         TopBarLine = Library:MakeLine(MainFrame, {
             Position = UDim2.fromOffset(InitialLeftWidth + 1, 48),
@@ -10772,6 +10770,9 @@ function Library:CreateWindow(WindowInfo)
         return Dialog
     end
 
+    local visibilityToken = 0
+    local visibilityTween = nil
+
     function Window:SetVisible(Value: boolean)
         if Window.Destroyed then
             return
@@ -10779,10 +10780,42 @@ function Library:CreateWindow(WindowInfo)
 
         local ModalElement = Library:GetModalElement()
         Window.Visible = Value
-        MainFrame.Visible = Value
+        visibilityToken += 1
+        local token = visibilityToken
+
+        if visibilityTween then
+            visibilityTween:Cancel()
+            visibilityTween = nil
+        end
 
         if Value then
+            WindowScale.Scale = Library.DPIScale * 0.94
+            MainFrame.Visible = true
+            visibilityTween = TweenService:Create(
+                WindowScale,
+                TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
+                { Scale = Library.DPIScale }
+            )
+            visibilityTween:Play()
             Window:SetActive()
+        else
+            if MainFrame.Visible then
+                visibilityTween = TweenService:Create(
+                    WindowScale,
+                    TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+                    { Scale = Library.DPIScale * 0.95 }
+                )
+                visibilityTween.Completed:Connect(function()
+                    if visibilityToken == token and not Window.Destroyed and not Window.Visible then
+                        MainFrame.Visible = false
+                        WindowScale.Scale = Library.DPIScale
+                    end
+                end)
+                visibilityTween:Play()
+            else
+                MainFrame.Visible = false
+                WindowScale.Scale = Library.DPIScale
+            end
         end
 
         Library.Toggled = Library:IsAnyWindowVisible()
