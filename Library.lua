@@ -961,20 +961,32 @@ function Library:SetDPIScale(DPIScale: number)
     Library.DPIScale = DPIScale / 100
     Library.MinSize = Library.OriginalMinSize * Library.DPIScale
 
+    local nudged = {}
     for _, UIScale in Library.Scales do
         if UIScale and UIScale.Parent then
             UIScale.Scale = Library.DPIScale
             local parent = UIScale.Parent
-            if parent:IsA("GuiObject") then
+            if parent:IsA("GuiObject") and not nudged[parent] then
                 local pos = parent.Position
+                nudged[parent] = pos
                 parent.Position = UDim2.new(pos.X.Scale, pos.X.Offset + 1, pos.Y.Scale, pos.Y.Offset)
-                parent.Position = pos
             end
         end
     end
 
-    -- Wait one frame so AbsoluteContentSize reflects the new UIScale before resizing containers
+    -- Wait one frame so Roblox applies UIScale + AbsoluteContentSize before resizing containers
     task.spawn(function()
+        RunService.RenderStepped:Wait()
+        if Library.Unloaded then
+            return
+        end
+
+        for parent, pos in nudged do
+            if parent and parent.Parent then
+                parent.Position = pos
+            end
+        end
+
         RunService.RenderStepped:Wait()
         if Library.Unloaded then
             return
