@@ -69,7 +69,7 @@ local SaveManager = {} do
     SaveManager.DebugScopes = {}
 
     local function safeReadFile(path)
-        if type(path) ~= "string" or path == "" or not isfile(path) then
+        if type(readfile) ~= "function" or type(path) ~= "string" or path == "" or not isfile(path) then
             return false, nil, "invalid file"
         end
         local ok, data = pcall(readfile, path)
@@ -80,6 +80,9 @@ local SaveManager = {} do
     end
 
     local function safeWriteFile(path, data)
+        if type(writefile) ~= "function" then
+            return false, "writefile unavailable"
+        end
         if type(path) ~= "string" or path == "" then
             return false, "invalid path"
         end
@@ -97,7 +100,27 @@ local SaveManager = {} do
         if type(path) ~= "string" or path == "" or not isfile(path) then
             return true
         end
+        if type(delfile) ~= "function" then
+            return false, "delfile unavailable"
+        end
         local ok, err = pcall(delfile, path)
+        if not ok then
+            return false, tostring(err)
+        end
+        return true
+    end
+
+    local function safeMakeFolder(path)
+        if type(path) ~= "string" or path == "" then
+            return false, "invalid folder path"
+        end
+        if isfolder(path) then
+            return true
+        end
+        if type(makefolder) ~= "function" then
+            return false, "makefolder unavailable"
+        end
+        local ok, err = pcall(makefolder, path)
         if not ok then
             return false, tostring(err)
         end
@@ -115,33 +138,54 @@ local SaveManager = {} do
         return true, decoded
     end
 
-    local function writeJsonFileAtomic(path, encodedJson)
-        local tmpPath = path .. ".tmp"
-        safeDeleteFile(tmpPath)
-
-        local tmpWriteOk, tmpWriteErr = safeWriteFile(tmpPath, encodedJson)
-        if not tmpWriteOk then
-            return false, "failed to write temp file: " .. tostring(tmpWriteErr)
+    local function writeJsonFileVerified(path, encodedJson)
+        if isfile(path) then
+            local prevOk, prevText = safeReadFile(path)
+            if prevOk and prevText ~= "" and prevText ~= encodedJson then
+                safeWriteFile(path .. ".bak", prevText)
+            end
         end
 
-        local readOk, writtenText, readErr = safeReadFile(tmpPath)
+        local writeOk, writeErr = safeWriteFile(path, encodedJson)
+        if not writeOk then
+            return false, "failed to write file: " .. tostring(writeErr)
+        end
+
+        local readOk, writtenText, readErr = safeReadFile(path)
         if not readOk then
-            safeDeleteFile(tmpPath)
-            return false, "failed to verify temp file: " .. tostring(readErr)
+            return false, "failed to verify file: " .. tostring(readErr)
         end
 
         if writtenText ~= encodedJson then
-            safeDeleteFile(tmpPath)
-            return false, "temp file verification failed"
-        end
-
-        local finalWriteOk, finalWriteErr = safeWriteFile(path, writtenText)
-        safeDeleteFile(tmpPath)
-        if not finalWriteOk then
-            return false, tostring(finalWriteErr)
+            return false, "file verification failed"
         end
 
         return true
+    end
+
+    local function readAndDecodeJsonWithBackup(path)
+        local readOk, rawText, readErr = safeReadFile(path)
+        if readOk then
+            local decodeOk, decoded, decodeErr = decodeJsonText(rawText)
+            if decodeOk then
+                return true, decoded, false, nil
+            end
+            readErr = decodeErr
+        end
+
+        local bakPath = path .. ".bak"
+        if isfile(bakPath) then
+            local bakReadOk, bakText = safeReadFile(bakPath)
+            if bakReadOk then
+                local bakDecodeOk, bakDecoded = decodeJsonText(bakText)
+                if bakDecodeOk then
+                    safeWriteFile(path, bakText)
+                    return true, bakDecoded, true, nil
+                end
+            end
+        end
+
+        return false, nil, false, readErr or "invalid file"
     end
 
     do
@@ -210,6 +254,9 @@ local SaveManager = {} do
                             })
                         end
                     end
+                    table.sort(entries, function(a, b)
+                        return tostring(a.value) < tostring(b.value)
+                    end)
                 else
                     label = value ~= nil and tostring(value) or nil
                 end
@@ -353,6 +400,14 @@ local SaveManager = {} do
     -- Library
     function SaveManager:SetLibrary(library)
         self.Library = library
+    end
+
+    function SaveManager:IsSupported()
+        return type(isfolder) == "function"
+            and type(isfile) == "function"
+            and type(readfile) == "function"
+            and type(writefile) == "function"
+            and type(makefolder) == "function"
     end
 
     function SaveManager:SetDebugEnabled(enabled, scopes)
@@ -561,8 +616,8 @@ local SaveManager = {} do
 
         if createFolder == true then
             local subFolder = self:GetSubFolderPath()
-            if subFolder and not isfolder(subFolder) then
-                makefolder(subFolder)
+            if subFolder then
+                safeMakeFolder(subFolder)
             end
         end
 
@@ -602,18 +657,13 @@ local SaveManager = {} do
         local paths = self:GetPaths()
 
         for i = 1, #paths do
-            local str = paths[i]
-            if isfolder(str) then continue end
-            makefolder(str)
+            safeMakeFolder(paths[i])
         end
     end
 
     -- Folder check
     function SaveManager:CheckFolderTree()
-        if not isfolder(self.Folder) then
-            makefolder(self.Folder)
-        end
-
+        self:BuildFolderTree()
         return true
     end
 
@@ -730,6 +780,14 @@ local SaveManager = {} do
                 if name ~= "autosave" and self.IgnoreExport[idx] then continue end
                 table.insert(data.objects, self.Parser.Toggle.Save(idx, toggle))
             end
+
+            table.sort(data.objects, function(a, b)
+                local aIdx, bIdx = tostring(a.idx), tostring(b.idx)
+                if aIdx ~= bIdx then
+                    return aIdx < bIdx
+                end
+                return tostring(a.type) < tostring(b.type)
+            end)
         end
 
         local payloadContext = context or (name == "export" and "export" or "serialize")
@@ -840,7 +898,7 @@ local SaveManager = {} do
             return true
         end
 
-        local successWrite, err = writeJsonFileAtomic(fullPath, encoded)
+        local successWrite, err = writeJsonFileVerified(fullPath, encoded)
         if not successWrite then
             return false, "failed to write file: " .. tostring(err)
         end
@@ -921,18 +979,15 @@ local SaveManager = {} do
         end
         local file = self:GetSettingsPath(true) .. "/" .. name .. ".json"
 
-        local readOk, rawText, readErr = safeReadFile(file)
-        if not readOk then
-            return false, readErr or "invalid file"
+        local success, decoded, recoveredFromBackup, loadErr = readAndDecodeJsonWithBackup(file)
+        if not success or type(decoded) ~= "table" then
+            return false, loadErr or "invalid file"
         end
 
         local previousConfig = self.CurrentConfig
         self.CurrentConfig = name
-
-        local success, decoded, decodeErr = decodeJsonText(rawText)
-        if not success or type(decoded) ~= "table" then
-            self.CurrentConfig = previousConfig
-            return false, decodeErr or "decode error"
+        if recoveredFromBackup then
+            self:DebugLog("Load", "Recovered config %s from backup", tostring(name))
         end
         self:DebugLog("Load", "Loading config %s", tostring(name))
 
@@ -955,11 +1010,13 @@ local SaveManager = {} do
         end
 
         local file = self:GetSettingsPath(true) .. "/" .. name .. ".json"
+        local bakFile = file .. ".bak"
 
-        if not isfile(file) then return false, "invalid file" end
+        if not isfile(file) and not isfile(bakFile) then return false, "invalid file" end
 
         local success, err = safeDeleteFile(file)
         if not success then return false, "delete file error: " .. tostring(err) end
+        safeDeleteFile(bakFile)
         self._lastSavedJson[file] = nil
 
         if self:GetAutoloadConfig() == name then
@@ -981,12 +1038,16 @@ local SaveManager = {} do
 
             for i = 1, #list do
                 local file = list[i]
-                local name = type(file) == "string" and not file:match("%.tmp$") and file:match("([^/\\]+)%.json$")
+                local name = type(file) == "string"
+                    and not file:match("%.tmp$")
+                    and not file:match("%.bak$")
+                    and file:match("([^/\\]+)%.json$")
                 if name and not InternalConfigFiles[name] then
                     table.insert(out, name)
                 end
             end
 
+            table.sort(out)
             return out
         end)
 
@@ -1345,7 +1406,11 @@ local SaveManager = {} do
             self._objectChangedConnection = nil
         end
 
-        self._objectChangedConnection = lib.OnObjectChanged.Event:Connect(function()
+        self._objectChangedConnection = lib.OnObjectChanged.Event:Connect(function(idx)
+            if idx ~= nil and self.Ignore[idx] then
+                return
+            end
+
             local toggle = lib.Toggles and lib.Toggles.SaveManager_AutoSave
             if not self.LoadingMetadata and toggle and toggle.Value then
                 self:MarkAutoSaveDirty()
@@ -1357,6 +1422,10 @@ local SaveManager = {} do
 
     -- Destroy
     function SaveManager:Destroy()
+        if self.AutoSaveDirty then
+            pcall(self.FlushAutoSave, self)
+        end
+
         self:CancelAutoSaveTimer()
 
         if self.PendingLoadWorker then
@@ -1400,7 +1469,7 @@ local SaveManager = {} do
             return true
         end
 
-        local writeSuccess, writeErr = writeJsonFileAtomic(path, encoded)
+        local writeSuccess, writeErr = writeJsonFileVerified(path, encoded)
         if not writeSuccess then return false, "failed to write autosave metadata: " .. tostring(writeErr) end
 
         self._lastMetaJson = encoded
@@ -1415,24 +1484,24 @@ local SaveManager = {} do
 
         local path = self:GetAutoSaveMetadataPath(true)
 
-        if not isfile(path) then
+        if not isfile(path) and not isfile(path .. ".bak") then
             return true
         end
 
         self.LoadingMetadata = true
-        local readOk, rawMetadata, readErr = safeReadFile(path)
-        local decodeOk, decoded, decodeErr = false, nil, nil
-        if readOk then
-            decodeOk, decoded, decodeErr = decodeJsonText(rawMetadata)
-        end
-        if not readOk or not decodeOk or type(decoded) ~= "table" then
-            warn("Failed to Load Autosave Metadata: " .. tostring(readErr or decodeErr or "invalid autosave metadata"))
+        local decodeOk, decoded, recoveredFromBackup, metaErr = readAndDecodeJsonWithBackup(path)
+        if not decodeOk or type(decoded) ~= "table" then
+            warn("Failed to Load Autosave Metadata: " .. tostring(metaErr or "invalid autosave metadata"))
             self.ManualAutoload = nil
             self.CurrentConfig = nil
             self._lastMetaJson = nil
             safeDeleteFile(path)
+            safeDeleteFile(path .. ".bak")
             self.LoadingMetadata = false
-            return false, readErr or decodeErr or "invalid autosave metadata"
+            return false, metaErr or "invalid autosave metadata"
+        end
+        if recoveredFromBackup then
+            self:DebugLog("Metadata", "Recovered autosave metadata from backup")
         end
 
         self:DebugLog("Metadata", "Loading autosave metadata")
