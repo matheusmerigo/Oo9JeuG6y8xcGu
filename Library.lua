@@ -123,7 +123,7 @@ local Library = {
         BackgroundColor = Color3.fromRGB(15, 15, 15),
         ChromeColor = Color3.fromRGB(8, 8, 8),
         MainColor = Color3.fromRGB(25, 25, 25),
-        AccentColor = Color3.fromHex("ffffff"),
+        AccentColor = Color3.fromHex("ffff00"),
         ToggleColor = Color3.fromHex("ffff00"),
         SliderColor = Color3.fromHex("ffff00"),
         TabIndicatorColor = Color3.fromHex("ffff00"),
@@ -5294,7 +5294,7 @@ do
         })
 
         local Fill = New("Frame", {
-            BackgroundColor3 = "AccentColor",
+            BackgroundColor3 = "SliderColor",
             Size = UDim2.fromScale(0.5, 1),
             Parent = Bar,
         })
@@ -7171,7 +7171,7 @@ function Library:Notify(...)
                 BackgroundTransparency = 1,
                 Size = UDim2.fromOffset(BigIconSize, BigIconSize),
                 Image = ParsedIcon.Url,
-                ImageColor3 = Data.IconColor or "AccentColor",
+                ImageColor3 = Data.IconColor or "FontColor",
                 ImageRectOffset = ParsedIcon.ImageRectOffset,
                 ImageRectSize = ParsedIcon.ImageRectSize,
                 Parent = ContentContainer,
@@ -7331,16 +7331,24 @@ function Library:Notify(...)
     })
     local TimerBar = New("Frame", {
         BackgroundColor3 = "BackgroundColor",
-        BorderColor3 = "OutlineColor",
-        BorderSizePixel = 1,
-        Position = UDim2.fromOffset(0, 3),
-        Size = UDim2.new(1, 0, 0, 2),
+        BorderSizePixel = 0,
+        ClipsDescendants = true,
+        Position = UDim2.fromOffset(0, 2),
+        Size = UDim2.new(1, 0, 0, 3),
         Parent = TimerHolder,
+    })
+    New("UICorner", {
+        CornerRadius = UDim.new(1, 0),
+        Parent = TimerBar,
     })
     TimerFill = New("Frame", {
         BackgroundColor3 = "TabIndicatorColor",
         Size = UDim2.fromScale(1, 1),
         Parent = TimerBar,
+    })
+    New("UICorner", {
+        CornerRadius = UDim.new(1, 0),
+        Parent = TimerFill,
     })
 
     if typeof(Data.Time) == "Instance" then
