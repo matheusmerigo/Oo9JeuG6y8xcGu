@@ -10773,8 +10773,49 @@ function Library:CreateWindow(WindowInfo)
 
     local visibilityToken = 0
     local visibilityTween = nil
-    local targetWindowSize = nil
-    local origWindowClips = nil
+    local origWindowAnchor = nil
+    local origWindowPos = nil
+    local WindowFadeGroup = New("CanvasGroup", {
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        GroupTransparency = 0,
+        Visible = false,
+        ZIndex = 1,
+        Parent = ScreenGui,
+    })
+
+    local function attachToFadeGroup()
+        if MainFrame.Parent ~= WindowFadeGroup then
+            origWindowAnchor = MainFrame.AnchorPoint
+            origWindowPos = MainFrame.Position
+            WindowFadeGroup.AnchorPoint = origWindowAnchor
+            WindowFadeGroup.Position = origWindowPos
+            WindowFadeGroup.Size = UDim2.new(
+                MainFrame.Size.X.Scale,
+                math.ceil(MainFrame.Size.X.Offset * Library.DPIScale) + 4,
+                MainFrame.Size.Y.Scale,
+                math.ceil(MainFrame.Size.Y.Offset * Library.DPIScale) + 4
+            )
+            MainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+            MainFrame.Position = UDim2.fromScale(0.5, 0.5)
+            MainFrame.Parent = WindowFadeGroup
+        end
+    end
+
+    local function detachFromFadeGroup()
+        if MainFrame.Parent == WindowFadeGroup then
+            if origWindowAnchor then
+                MainFrame.AnchorPoint = origWindowAnchor
+            end
+            if origWindowPos then
+                MainFrame.Position = origWindowPos
+            end
+            MainFrame.Parent = ScreenGui
+        end
+        origWindowAnchor = nil
+        origWindowPos = nil
+        WindowFadeGroup.Visible = false
+    end
 
     function Window:SetVisible(Value: boolean)
         if Window.Destroyed then
@@ -10794,78 +10835,52 @@ function Library:CreateWindow(WindowInfo)
         WindowScale.Scale = Library.DPIScale
 
         if Value then
-            local fullSize = targetWindowSize or MainFrame.Size
-            targetWindowSize = fullSize
-            if origWindowClips == nil then
-                origWindowClips = MainFrame.ClipsDescendants
-            end
-            MainFrame.ClipsDescendants = true
-
-            if not MainFrame.Visible then
-                MainFrame.Size = UDim2.new(
-                    fullSize.X.Scale,
-                    fullSize.X.Offset,
-                    fullSize.Y.Scale * 0.92,
-                    math.round(fullSize.Y.Offset * 0.92)
-                )
+            if MainFrame.Parent == ScreenGui and not MainFrame.Visible then
+                WindowFadeGroup.GroupTransparency = 1
+                attachToFadeGroup()
+                MainFrame.Visible = true
+            elseif MainFrame.Parent ~= WindowFadeGroup then
+                WindowFadeGroup.GroupTransparency = 0
+                attachToFadeGroup()
                 MainFrame.Visible = true
             end
+            WindowFadeGroup.Visible = true
 
             visibilityTween = TweenService:Create(
-                MainFrame,
-                TweenInfo.new(0.2, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
-                { Size = fullSize }
+                WindowFadeGroup,
+                TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+                { GroupTransparency = 0 }
             )
             visibilityTween.Completed:Connect(function()
                 if visibilityToken == token and not Window.Destroyed and Window.Visible then
-                    MainFrame.Size = fullSize
-                    MainFrame.ClipsDescendants = origWindowClips == true
-                    origWindowClips = nil
-                    targetWindowSize = nil
+                    detachFromFadeGroup()
                 end
             end)
             visibilityTween:Play()
             Window:SetActive()
         else
             if MainFrame.Visible then
-                local fullSize = targetWindowSize or MainFrame.Size
-                targetWindowSize = fullSize
-                if origWindowClips == nil then
-                    origWindowClips = MainFrame.ClipsDescendants
+                if MainFrame.Parent == ScreenGui then
+                    WindowFadeGroup.GroupTransparency = 0
+                    attachToFadeGroup()
                 end
-                MainFrame.ClipsDescendants = true
+                WindowFadeGroup.Visible = true
 
-                local collapsedSize = UDim2.new(
-                    fullSize.X.Scale,
-                    fullSize.X.Offset,
-                    fullSize.Y.Scale * 0.92,
-                    math.round(fullSize.Y.Offset * 0.92)
-                )
                 visibilityTween = TweenService:Create(
-                    MainFrame,
+                    WindowFadeGroup,
                     TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
-                    { Size = collapsedSize }
+                    { GroupTransparency = 1 }
                 )
                 visibilityTween.Completed:Connect(function()
                     if visibilityToken == token and not Window.Destroyed and not Window.Visible then
                         MainFrame.Visible = false
-                        MainFrame.Size = fullSize
-                        MainFrame.ClipsDescendants = origWindowClips == true
-                        origWindowClips = nil
-                        targetWindowSize = nil
+                        detachFromFadeGroup()
                     end
                 end)
                 visibilityTween:Play()
             else
                 MainFrame.Visible = false
-                if targetWindowSize then
-                    MainFrame.Size = targetWindowSize
-                    targetWindowSize = nil
-                end
-                if origWindowClips ~= nil then
-                    MainFrame.ClipsDescendants = origWindowClips == true
-                    origWindowClips = nil
-                end
+                detachFromFadeGroup()
             end
         end
 
