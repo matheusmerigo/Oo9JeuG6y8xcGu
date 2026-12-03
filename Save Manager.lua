@@ -1237,7 +1237,11 @@ local SaveManager = {} do
 
         tab:AddDivider()
 
-        tab:AddInput("SaveManager_ConfigName", { Text = "Configuration Name" })
+        tab:AddInput("SaveManager_ConfigName", {
+            Text = "",
+            Placeholder = "Enter Name",
+            TextXAlignment = Enum.TextXAlignment.Center,
+        })
         tab:AddButton("Create", function()
             local name = self.Library.Options.SaveManager_ConfigName.Value
 
@@ -1257,7 +1261,9 @@ local SaveManager = {} do
             self:ResetConfig()
         end)
 
-        tab:AddDropdown("SaveManager_ConfigList", { Text = "Configuration List", Values = self:RefreshConfigList(), AllowNull = true })
+        tab:AddDivider()
+
+        tab:AddDropdown("SaveManager_ConfigList", { Text = "", Values = self:RefreshConfigList(), AllowNull = true })
         tab:AddButton("Load", function()
             local name = self.Library.Options.SaveManager_ConfigList.Value
 
@@ -1313,7 +1319,11 @@ local SaveManager = {} do
         self:UpdateAutoloadLabel(self:GetAutoloadConfig())
 
         tab:AddDivider()
-        tab:AddInput("Config_Paste_Box", { Text = "Paste Configuration", Placeholder = "JSON Code..." })
+        tab:AddInput("Config_Paste_Box", {
+            Text = "",
+            Placeholder = "Enter JSON",
+            TextXAlignment = Enum.TextXAlignment.Center,
+        })
         tab:AddButton("Import", function()
             local text = self.Library.Options.Config_Paste_Box and self.Library.Options.Config_Paste_Box.Value or ""
             local success, err = self:LoadConfigData(text)
