@@ -11074,10 +11074,11 @@ function Library:BuildDefaultSettingsTab(SettingsTab, Window, SaveManager, Proje
         })
     end
 
+    menuTab:AddDivider()
     menuTab:AddDropdown("DPIDropdown", {
         Values = { "50%", "75%", "100%" },
         Default = Library.IsMobile and "75%" or "100%",
-        Text = "DPI Scale",
+        Text = "",
         Callback = function(Value)
             Value = Value:gsub("%%", "")
             Library:SetDPIScale(tonumber(Value))
