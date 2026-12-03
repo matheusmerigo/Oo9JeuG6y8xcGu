@@ -4812,7 +4812,7 @@ do
             Parent = Holder,
         })
 
-        -- Status card
+        -- Unified status card
         local StatusCard = New("Frame", {
             BackgroundColor3 = "MainColor",
             AutomaticSize = Enum.AutomaticSize.Y,
@@ -4829,8 +4829,8 @@ do
         Library:AddOutline(StatusCard)
         New("UIPadding", {
             PaddingBottom = UDim.new(0, 8),
-            PaddingLeft = UDim.new(0, 8),
-            PaddingRight = UDim.new(0, 8),
+            PaddingLeft = UDim.new(0, 9),
+            PaddingRight = UDim.new(0, 9),
             PaddingTop = UDim.new(0, 8),
             Parent = StatusCard,
         })
@@ -4848,7 +4848,7 @@ do
             AnchorPoint = Vector2.new(0, 0.5),
             BackgroundColor3 = STATUS_DOT_COLORS.Idle,
             Position = UDim2.fromScale(0, 0.5),
-            Size = UDim2.fromOffset(8, 8),
+            Size = UDim2.fromOffset(7, 7),
             Parent = HeaderRow,
         })
         New("UICorner", {
@@ -4858,10 +4858,10 @@ do
 
         local HeaderLabel = New("TextLabel", {
             BackgroundTransparency = 1,
-            Position = UDim2.fromOffset(14, 0),
-            Size = UDim2.new(1, -66, 1, 0),
+            Position = UDim2.fromOffset(13, 0),
+            Size = UDim2.new(1, -65, 1, 0),
             Text = "",
-            TextSize = 14,
+            TextSize = 13,
             TextXAlignment = Enum.TextXAlignment.Left,
             Parent = HeaderRow,
         })
@@ -4884,7 +4884,7 @@ do
             Size = UDim2.new(1, 0, 0, 0),
             Text = "",
             TextSize = 13,
-            TextTransparency = 0.2,
+            TextTransparency = 0.25,
             TextWrapped = true,
             TextXAlignment = Enum.TextXAlignment.Left,
             Parent = StatusCard,
@@ -4944,93 +4944,74 @@ do
             Parent = ProgressFill,
         })
 
-        -- Metrics card
-        local MetricsCard = New("Frame", {
-            BackgroundColor3 = "MainColor",
+        -- Metrics section (inside the same card)
+        local MetricsSection = New("Frame", {
             AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1,
             Size = UDim2.new(1, 0, 0, 0),
             Visible = false,
-            Parent = Holder,
+            Parent = StatusCard,
         })
-        table.insert(
-            Library.Corners,
-            New("UICorner", {
-                CornerRadius = UDim.new(0, Library.CornerRadius / 2),
-                Parent = MetricsCard,
-            })
-        )
-        Library:AddOutline(MetricsCard)
-        New("UIPadding", {
-            PaddingBottom = UDim.new(0, 7),
-            PaddingLeft = UDim.new(0, 8),
-            PaddingRight = UDim.new(0, 8),
-            PaddingTop = UDim.new(0, 7),
-            Parent = MetricsCard,
+        New("UIListLayout", {
+            Padding = UDim.new(0, 5),
+            Parent = MetricsSection,
+        })
+        New("Frame", {
+            BackgroundColor3 = "OutlineColor",
+            BackgroundTransparency = 0.35,
+            BorderSizePixel = 0,
+            Size = UDim2.new(1, 0, 0, 1),
+            Parent = MetricsSection,
         })
         local MetricsLabel = New("TextLabel", {
             AutomaticSize = Enum.AutomaticSize.Y,
             BackgroundTransparency = 1,
             Size = UDim2.new(1, 0, 0, 0),
             Text = "",
-            TextSize = 13,
+            TextSize = 12,
+            TextTransparency = 0.15,
             TextWrapped = true,
             TextXAlignment = Enum.TextXAlignment.Left,
-            Parent = MetricsCard,
+            Parent = MetricsSection,
         })
 
-        -- Activity log card
-        local LogCard
+        -- Activity log section (inside the same card)
+        local LogHeader
         local LogLabel
+        local hasClearButton = Info.ShowClearButton ~= false
         if StatusPanel.ShowLogs then
-            LogCard = New("Frame", {
-                BackgroundColor3 = "MainColor",
-                AutomaticSize = Enum.AutomaticSize.Y,
-                Size = UDim2.new(1, 0, 0, 0),
-                Parent = Holder,
-            })
-            table.insert(
-                Library.Corners,
-                New("UICorner", {
-                    CornerRadius = UDim.new(0, Library.CornerRadius / 2),
-                    Parent = LogCard,
-                })
-            )
-            Library:AddOutline(LogCard)
-            New("UIPadding", {
-                PaddingBottom = UDim.new(0, 7),
-                PaddingLeft = UDim.new(0, 8),
-                PaddingRight = UDim.new(0, 8),
-                PaddingTop = UDim.new(0, 7),
-                Parent = LogCard,
-            })
-            New("UIListLayout", {
-                Padding = UDim.new(0, 4),
-                Parent = LogCard,
+            New("Frame", {
+                BackgroundColor3 = "OutlineColor",
+                BackgroundTransparency = 0.35,
+                BorderSizePixel = 0,
+                Size = UDim2.new(1, 0, 0, 1),
+                Parent = StatusCard,
             })
 
-            local LogHeader = New("Frame", {
+            LogHeader = New("Frame", {
                 BackgroundTransparency = 1,
-                Size = UDim2.new(1, 0, 0, 16),
-                Parent = LogCard,
+                Size = UDim2.new(1, 0, 0, 14),
+                Visible = hasClearButton,
+                Parent = StatusCard,
             })
             New("TextLabel", {
                 BackgroundTransparency = 1,
                 Size = UDim2.new(1, -44, 1, 0),
-                Text = "<b>Activity</b>",
-                TextSize = 12,
-                TextTransparency = 0.35,
+                Text = "History",
+                TextSize = 11,
+                TextTransparency = 0.45,
                 TextXAlignment = Enum.TextXAlignment.Left,
                 Parent = LogHeader,
             })
 
-            if Info.ShowClearButton ~= false then
+            if hasClearButton then
                 local ClearBtn = New("TextButton", {
                     AnchorPoint = Vector2.new(1, 0),
                     BackgroundTransparency = 1,
                     Position = UDim2.fromScale(1, 0),
                     Size = UDim2.new(0, 40, 1, 0),
                     Text = "Clear",
-                    TextSize = 12,
+                    TextSize = 11,
                     TextTransparency = 0.4,
                     TextXAlignment = Enum.TextXAlignment.Right,
                     Parent = LogHeader,
@@ -5055,7 +5036,7 @@ do
                 TextTransparency = 0.2,
                 TextWrapped = true,
                 TextXAlignment = Enum.TextXAlignment.Left,
-                Parent = LogCard,
+                Parent = StatusCard,
             })
         end
 
@@ -5069,6 +5050,7 @@ do
             ProgressText = nil,
             Metrics = nil,
             Logs = nil,
+            HasLogs = nil,
         }
 
         function StatusPanel:Refresh()
@@ -5089,10 +5071,14 @@ do
             local taskName = tostring(state.Task or "Idle")
             local headerText
             if taskName == stateName then
-                headerText = string.format("<b>%s</b>", EscapeRichText(stateName))
+                headerText = string.format(
+                    "<font color='#8E8E8E'>Status:</font>  <font color='%s'><b>%s</b></font>",
+                    colorHex,
+                    EscapeRichText(stateName)
+                )
             else
                 headerText = string.format(
-                    "<b>%s</b>  <font color='%s'>• %s</font>",
+                    "<font color='#8E8E8E'>Status:</font>  <b>%s</b> <font color='%s'>• %s</font>",
                     EscapeRichText(taskName),
                     colorHex,
                     EscapeRichText(stateName)
@@ -5161,7 +5147,7 @@ do
                 if cached.Metrics ~= metricsText then
                     cached.Metrics = metricsText
                     MetricsLabel.Text = metricsText
-                    MetricsCard.Visible = metricsText ~= ""
+                    MetricsSection.Visible = metricsText ~= ""
                 end
             end
 
@@ -5179,8 +5165,15 @@ do
                         EscapeRichText(entry.Text)
                     ))
                 end
-                local logsText = #logLines > 0 and table.concat(logLines, "\n")
-                    or "<font color='#808080'>No activity yet.</font>"
+                local hasLogs = #logLines > 0
+                if cached.HasLogs ~= hasLogs then
+                    cached.HasLogs = hasLogs
+                    if LogHeader then
+                        LogHeader.Visible = hasClearButton or hasLogs
+                    end
+                end
+                local logsText = hasLogs and table.concat(logLines, "\n")
+                    or "<font color='#787878'>No recent activity.</font>"
                 if cached.Logs ~= logsText then
                     cached.Logs = logsText
                     LogLabel.Text = logsText
