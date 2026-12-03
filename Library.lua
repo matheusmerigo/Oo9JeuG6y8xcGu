@@ -8247,7 +8247,6 @@ function Library:CreateWindow(WindowInfo)
     local Window
     local IsDefaultSearchbarSize = WindowInfo.SearchbarSize == UDim2.fromScale(1, 1)
     local MainFrame
-    local WindowScale
     local DividerLine
     local TopBarLine
     local TitleHolder
@@ -8294,11 +8293,13 @@ function Library:CreateWindow(WindowInfo)
                 Parent = MainFrame,
             })
         )
-        WindowScale = New("UIScale", {
-            Scale = Library.DPIScale,
-            Parent = MainFrame,
-        })
-        table.insert(Library.Scales, WindowScale)
+        table.insert(
+            Library.Scales,
+            New("UIScale", {
+                Scale = Library.DPIScale,
+                Parent = MainFrame,
+            })
+        )
         Library:AddOutline(MainFrame)
         TopBarLine = Library:MakeLine(MainFrame, {
             Position = UDim2.fromOffset(InitialLeftWidth + 1, 48),
@@ -10771,52 +10772,6 @@ function Library:CreateWindow(WindowInfo)
         return Dialog
     end
 
-    local visibilityToken = 0
-    local visibilityTween = nil
-    local origWindowAnchor = nil
-    local origWindowPos = nil
-    local WindowFadeGroup = New("CanvasGroup", {
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        GroupTransparency = 0,
-        Visible = false,
-        ZIndex = 1,
-        Parent = ScreenGui,
-    })
-
-    local function attachToFadeGroup()
-        if MainFrame.Parent ~= WindowFadeGroup then
-            origWindowAnchor = MainFrame.AnchorPoint
-            origWindowPos = MainFrame.Position
-            WindowFadeGroup.AnchorPoint = origWindowAnchor
-            WindowFadeGroup.Position = origWindowPos
-            WindowFadeGroup.Size = UDim2.new(
-                MainFrame.Size.X.Scale,
-                math.ceil(MainFrame.Size.X.Offset * Library.DPIScale) + 4,
-                MainFrame.Size.Y.Scale,
-                math.ceil(MainFrame.Size.Y.Offset * Library.DPIScale) + 4
-            )
-            MainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
-            MainFrame.Position = UDim2.fromScale(0.5, 0.5)
-            MainFrame.Parent = WindowFadeGroup
-        end
-    end
-
-    local function detachFromFadeGroup()
-        if MainFrame.Parent == WindowFadeGroup then
-            if origWindowAnchor then
-                MainFrame.AnchorPoint = origWindowAnchor
-            end
-            if origWindowPos then
-                MainFrame.Position = origWindowPos
-            end
-            MainFrame.Parent = ScreenGui
-        end
-        origWindowAnchor = nil
-        origWindowPos = nil
-        WindowFadeGroup.Visible = false
-    end
-
     function Window:SetVisible(Value: boolean)
         if Window.Destroyed then
             return
@@ -10824,64 +10779,10 @@ function Library:CreateWindow(WindowInfo)
 
         local ModalElement = Library:GetModalElement()
         Window.Visible = Value
-        visibilityToken += 1
-        local token = visibilityToken
-
-        if visibilityTween then
-            visibilityTween:Cancel()
-            visibilityTween = nil
-        end
-
-        WindowScale.Scale = Library.DPIScale
+        MainFrame.Visible = Value
 
         if Value then
-            if MainFrame.Parent == ScreenGui and not MainFrame.Visible then
-                WindowFadeGroup.GroupTransparency = 1
-                attachToFadeGroup()
-                MainFrame.Visible = true
-            elseif MainFrame.Parent ~= WindowFadeGroup then
-                WindowFadeGroup.GroupTransparency = 0
-                attachToFadeGroup()
-                MainFrame.Visible = true
-            end
-            WindowFadeGroup.Visible = true
-
-            visibilityTween = TweenService:Create(
-                WindowFadeGroup,
-                TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-                { GroupTransparency = 0 }
-            )
-            visibilityTween.Completed:Connect(function()
-                if visibilityToken == token and not Window.Destroyed and Window.Visible then
-                    detachFromFadeGroup()
-                end
-            end)
-            visibilityTween:Play()
             Window:SetActive()
-        else
-            if MainFrame.Visible then
-                if MainFrame.Parent == ScreenGui then
-                    WindowFadeGroup.GroupTransparency = 0
-                    attachToFadeGroup()
-                end
-                WindowFadeGroup.Visible = true
-
-                visibilityTween = TweenService:Create(
-                    WindowFadeGroup,
-                    TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
-                    { GroupTransparency = 1 }
-                )
-                visibilityTween.Completed:Connect(function()
-                    if visibilityToken == token and not Window.Destroyed and not Window.Visible then
-                        MainFrame.Visible = false
-                        detachFromFadeGroup()
-                    end
-                end)
-                visibilityTween:Play()
-            else
-                MainFrame.Visible = false
-                detachFromFadeGroup()
-            end
         end
 
         Library.Toggled = Library:IsAnyWindowVisible()
