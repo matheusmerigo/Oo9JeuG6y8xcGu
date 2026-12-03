@@ -8247,6 +8247,7 @@ function Library:CreateWindow(WindowInfo)
     local Window
     local IsDefaultSearchbarSize = WindowInfo.SearchbarSize == UDim2.fromScale(1, 1)
     local MainFrame
+    local WindowScale
     local DividerLine
     local TopBarLine
     local TitleHolder
@@ -8293,7 +8294,7 @@ function Library:CreateWindow(WindowInfo)
                 Parent = MainFrame,
             })
         )
-        local WindowScale = New("UIScale", {
+        WindowScale = New("UIScale", {
             Scale = Library.DPIScale,
             Parent = MainFrame,
         })
