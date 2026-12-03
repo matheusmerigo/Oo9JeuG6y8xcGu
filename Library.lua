@@ -7881,6 +7881,8 @@ do
                 Arrow.ImageRectOffset = ArrowIcon.ImageRectOffset
                 Arrow.ImageRectSize = ArrowIcon.ImageRectSize
             end)
+        elseif DividerLine and self.HideDivider then
+            DividerLine.Visible = false
         end
 
         return self
