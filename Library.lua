@@ -5807,7 +5807,7 @@ do
             Text = Input.Value,
             TextEditable = not Input.Disabled,
             TextScaled = true,
-            TextXAlignment = Enum.TextXAlignment.Left,
+            TextXAlignment = Info.TextXAlignment or Enum.TextXAlignment.Left,
             Parent = Holder,
         })
 
