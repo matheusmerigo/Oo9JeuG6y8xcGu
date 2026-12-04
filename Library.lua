@@ -9680,6 +9680,7 @@ function Library:CreateWindow(WindowInfo)
     local InitialLeftWidth = math.ceil(WindowInfo.Size.X.Offset * 0.3)
     local IsCompact = WindowInfo.SidebarCompacted
     local LastExpandedWidth = InitialLeftWidth
+    local dragCleanups = {}
 
     do
         if not (Library.KeybindFrame and Library.KeybindFrame.Parent and Library.KeybindContainer and Library.KeybindContainer.Parent) then
@@ -9742,7 +9743,6 @@ function Library:CreateWindow(WindowInfo)
             Size = UDim2.new(1, 0, 0, 48),
             Parent = MainFrame,
         })
-        local dragCleanups = {}
         table.insert(dragCleanups, Library:MakeDraggable(MainFrame, TopBar, false, true))
 
         -- Title
