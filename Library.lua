@@ -77,7 +77,7 @@ local Library = {
     Corners = setmetatable({}, { __mode = "v" }),
 
     ToggleKeybind = Enum.KeyCode.RightControl,
-    TweenInfo = TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+    TweenInfo = TweenInfo.new(0.16, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
     NotifyTweenInfo = TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
 
     Toggled = false,
@@ -1014,7 +1014,7 @@ function Library:SetDPIScale(DPIScale: number)
             if Tab.Tabboxes then
                 for _, Tabbox in Tab.Tabboxes do
                     if Tabbox.ActiveTab and Tabbox.ActiveTab.Resize then
-                        Tabbox.ActiveTab:Resize()
+                        Tabbox.ActiveTab:Resize(true)
                     end
                 end
             end
@@ -3400,6 +3400,9 @@ function Library:AddContextMenu(
         })
     end
 
+    local menuToken = 0
+    local menuTween = nil
+
     function Table:Open()
         if Table.Destroyed then
             return
@@ -3409,6 +3412,12 @@ function Library:AddContextMenu(
             return
         elseif CurrentMenu then
             CurrentMenu:Close()
+        end
+
+        menuToken += 1
+        if menuTween then
+            menuTween:Cancel()
+            menuTween = nil
         end
 
         CurrentMenu = Table
@@ -3422,12 +3431,31 @@ function Library:AddContextMenu(
         end
 
         local NewSize = typeof(Table.Size) == "function" and Table.Size() or Table.Size
-        Menu.Size = NewSize
         if typeof(ActiveCallback) == "function" then
             Library:SafeCallback(ActiveCallback, true)
         end
 
-        Menu.Visible = (NewSize.Y.Offset > 0 or NewSize.Y.Scale > 0)
+        local hasHeight = (NewSize.Y.Offset > 0 or NewSize.Y.Scale > 0)
+        if List == 2 then
+            if hasHeight then
+                Menu.ClipsDescendants = true
+                Menu.Size = UDim2.new(NewSize.X.Scale, NewSize.X.Offset, NewSize.Y.Scale, 0)
+                Menu.Visible = true
+                local tween = TweenService:Create(
+                    Menu,
+                    TweenInfo.new(0.16, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
+                    { Size = NewSize }
+                )
+                menuTween = tween
+                tween:Play()
+            else
+                Menu.Size = NewSize
+                Menu.Visible = false
+            end
+        else
+            Menu.Size = NewSize
+            Menu.Visible = hasHeight
+        end
     end
 
     function Table:Close()
@@ -3435,7 +3463,12 @@ function Library:AddContextMenu(
             return
         end
 
-        Menu.Visible = false
+        menuToken += 1
+        local token = menuToken
+        if menuTween then
+            menuTween:Cancel()
+            menuTween = nil
+        end
 
         Table.Active = false
         if CurrentMenu == Table then
@@ -3443,6 +3476,25 @@ function Library:AddContextMenu(
         end
         if typeof(ActiveCallback) == "function" then
             Library:SafeCallback(ActiveCallback, false)
+        end
+
+        if List == 2 and Menu.Visible then
+            Menu.ClipsDescendants = true
+            local targetClose = UDim2.new(Menu.Size.X.Scale, Menu.Size.X.Offset, 0, 0)
+            local tween = TweenService:Create(
+                Menu,
+                TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+                { Size = targetClose }
+            )
+            menuTween = tween
+            tween.Completed:Connect(function(state)
+                if state == Enum.PlaybackState.Completed and menuToken == token and not Table.Active and not Table.Destroyed then
+                    Menu.Visible = false
+                end
+            end)
+            tween:Play()
+        else
+            Menu.Visible = false
         end
     end
 
@@ -3456,6 +3508,10 @@ function Library:AddContextMenu(
 
     function Table:SetSize(Size)
         Table.Size = Size
+        if menuTween then
+            menuTween:Cancel()
+            menuTween = nil
+        end
         Menu.Size = typeof(Size) == "function" and Size() or Size
     end
 
@@ -6495,8 +6551,10 @@ do
             2,
             function(Active: boolean)
                 Display.TextTransparency = (Active and SearchBox) and 1 or 0
-                ArrowImage.ImageTransparency = Active and 0 or 0.5
-                ArrowImage.Rotation = Active and 180 or 0
+                TweenService:Create(ArrowImage, Library.TweenInfo, {
+                    ImageTransparency = Active and 0 or 0.5,
+                    Rotation = Active and 180 or 0,
+                }):Play()
                 if SearchBox then
                     SearchBox.Text = ""
                     SearchBox.Visible = Active
@@ -7819,6 +7877,7 @@ do
 
         local collapseToken = 0
         local arrowTween = nil
+        local containerPosTween = nil
         local strokeTweens = {}
         local strokeOrigTransparency = setmetatable({}, { __mode = "k" })
 
@@ -7853,28 +7912,48 @@ do
             local token = collapseToken
             local IsOpen = not self.Collapsed
 
+            if containerPosTween then
+                containerPosTween:Cancel()
+                containerPosTween = nil
+            end
+
             if IsOpen then
                 Holder.ClipsDescendants = true
+                Container.Position = UDim2.fromOffset(0, 29)
                 Container.Visible = true
                 if DividerLine then
                     DividerLine.Visible = not self.HideDivider
                 end
-                fadeInnerStrokes(true, 0.22)
-                DeferredResize(self)
 
-                task.delay(0.24, function()
+                containerPosTween = TweenService:Create(
+                    Container,
+                    TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
+                    { Position = UDim2.fromOffset(0, 35) }
+                )
+                containerPosTween:Play()
+
+                self._PendingCollapseDone = function()
                     if collapseToken == token and not self.Collapsed then
                         Holder.ClipsDescendants = false
+                        Container.Position = UDim2.fromOffset(0, 35)
                     end
-                end)
+                end
+
+                fadeInnerStrokes(true, 0.22)
+                DeferredResize(self)
             else
                 Holder.ClipsDescendants = true
-                fadeInnerStrokes(false, 0.1)
-                self:Resize()
+                containerPosTween = TweenService:Create(
+                    Container,
+                    TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+                    { Position = UDim2.fromOffset(0, 30) }
+                )
+                containerPosTween:Play()
 
-                task.delay(0.18, function()
+                self._PendingCollapseDone = function()
                     if collapseToken == token and self.Collapsed then
                         Container.Visible = false
+                        Container.Position = UDim2.fromOffset(0, 35)
                         if DividerLine then
                             DividerLine.Visible = false
                         end
@@ -7885,7 +7964,10 @@ do
                             end
                         end
                     end
-                end)
+                end
+
+                fadeInnerStrokes(false, 0.1)
+                self:Resize()
             end
 
             if arrowTween then
@@ -7905,11 +7987,13 @@ do
         if StartCollapsed then
             self.Collapsed = true
             Container.Visible = false
+            Container.Position = UDim2.fromOffset(0, 35)
             if DividerLine then DividerLine.Visible = false end
             Holder.ClipsDescendants = true
             Arrow.Rotation = 180
             task.defer(function()
                 Holder.Size = UDim2.new(1, 0, 0, 34)
+                Container.Position = UDim2.fromOffset(0, 35)
                 Arrow.Rotation = 180
             end)
         elseif DividerLine and self.HideDivider then
@@ -9561,36 +9645,56 @@ function Library:CreateWindow(WindowInfo)
                 Elements = {},
             }
 
-            function Groupbox:Resize(Instant)
+            function Groupbox:Resize(Instant, OverrideContentH)
                 local TargetH = 34
                 local Duration = 0.18
                 local Easing = Enum.EasingStyle.Quad
 
                 if not self.Collapsed then
-                    TargetH = math.round((GroupboxList.AbsoluteContentSize.Y / Library.DPIScale) + 49)
+                    local contentH = type(OverrideContentH) == "number"
+                        and OverrideContentH
+                        or (GroupboxList.AbsoluteContentSize.Y / Library.DPIScale)
+                    TargetH = math.round(contentH + 49)
                     Duration = 0.22
                     Easing = Enum.EasingStyle.Quint
                 end
 
                 if Groupbox.SizeTween then
                     Groupbox.SizeTween:Cancel()
+                    Groupbox.SizeTween = nil
                 end
 
                 local TargetSize = UDim2.new(1, 0, 0, TargetH)
 
                 if Instant then
                     GroupboxHolder.Size = TargetSize
+                    if type(self._PendingCollapseDone) == "function" then
+                        local done = self._PendingCollapseDone
+                        self._PendingCollapseDone = nil
+                        done()
+                    end
                 else
                     local CollapseTweenInfo = TweenInfo.new(Duration, Easing, Enum.EasingDirection.Out)
-                    Groupbox.SizeTween = TweenService:Create(GroupboxHolder, CollapseTweenInfo, {
-                        Size = TargetSize
+                    local tween = TweenService:Create(GroupboxHolder, CollapseTweenInfo, {
+                        Size = TargetSize,
                     })
-                    Groupbox.SizeTween:Play()
+                    Groupbox.SizeTween = tween
+                    tween.Completed:Connect(function(state)
+                        if state == Enum.PlaybackState.Completed and Groupbox.SizeTween == tween then
+                            Groupbox.SizeTween = nil
+                            if type(self._PendingCollapseDone) == "function" then
+                                local done = self._PendingCollapseDone
+                                self._PendingCollapseDone = nil
+                                done()
+                            end
+                        end
+                    end)
+                    tween:Play()
                 end
             end
 
             GroupboxList:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
-                if not Library:IsSearchActive(Groupbox) then
+                if not Library:IsSearchActive(Groupbox) and not Groupbox._SuppressAutoResize then
                     Groupbox:Resize()
                 end
             end)
@@ -9871,10 +9975,51 @@ function Library:CreateWindow(WindowInfo)
                     Tabbox.ActiveTab = nil
                 end
 
-                function Tab:Resize()
+                function Tab:Resize(Instant)
                     if Tabbox.ActiveTab ~= Tab then return end
                     local H = math.round((List.AbsoluteContentSize.Y / Library.DPIScale) + 49)
-                    TabboxHolder.Size = UDim2.new(1, 0, 0, H)
+                    if not Instant and Tabbox._LastTargetH == H and TabboxHolder.Size.Y.Offset == H then
+                        return
+                    end
+                    Tabbox._LastTargetH = H
+
+                    if Tabbox.SizeTween then
+                        Tabbox.SizeTween:Cancel()
+                        Tabbox.SizeTween = nil
+                    end
+
+                    local TargetSize = UDim2.new(1, 0, 0, H)
+                    local shouldInstant = Instant == true or TabboxHolder.Size.Y.Offset <= 0
+
+                    if shouldInstant then
+                        TabboxHolder.Size = TargetSize
+                        TabboxHolder.ClipsDescendants = false
+                        if Tabbox._OnTargetHeightChanged then
+                            Tabbox._OnTargetHeightChanged(H, true)
+                        end
+                    else
+                        TabboxHolder.ClipsDescendants = true
+                        if Tabbox._OnTargetHeightChanged then
+                            Tabbox._OnTargetHeightChanged(H, false)
+                        end
+
+                        local tween = TweenService:Create(
+                            TabboxHolder,
+                            TweenInfo.new(0.2, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
+                            { Size = TargetSize }
+                        )
+                        Tabbox.SizeTween = tween
+                        tween.Completed:Connect(function(state)
+                            if state == Enum.PlaybackState.Completed and Tabbox.SizeTween == tween then
+                                Tabbox.SizeTween = nil
+                                TabboxHolder.ClipsDescendants = false
+                                if Tabbox._OnTweenSettled then
+                                    Tabbox._OnTweenSettled()
+                                end
+                            end
+                        end)
+                        tween:Play()
+                    end
                 end
 
                 List:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
@@ -9960,11 +10105,15 @@ function Library:CreateWindow(WindowInfo)
             local tb = Tab:AddTabbox({ Side = Info.Side, Name = Info.Name })
             tb.BoxHolder.Parent = gb.Container
             gb.Container:FindFirstChildOfClass("UIListLayout").Padding = UDim.new(0, 0)
-            tb.Holder:GetPropertyChangedSignal("Size"):Connect(function()
-                if gb.Container.Visible then
-                    gb:Resize()
+            tb._OnTargetHeightChanged = function(targetH, instant)
+                if gb.Container.Visible and not gb.Collapsed then
+                    gb._SuppressAutoResize = not instant
+                    gb:Resize(instant, targetH + 8)
                 end
-            end)
+            end
+            tb._OnTweenSettled = function()
+                gb._SuppressAutoResize = false
+            end
             gb:MakeCollapsible(if Info.StartCollapsed ~= nil then Info.StartCollapsed else true, true)
             gb:Resize()
             return tb
