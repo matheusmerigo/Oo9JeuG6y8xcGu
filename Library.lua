@@ -1,3 +1,4 @@
+-- [Services & Executor Shims]
 local cloneref = (cloneref or clonereference or function(instance: any)
     return instance
 end)
@@ -26,39 +27,41 @@ end
 local LocalPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait()
 local Mouse = cloneref(LocalPlayer:GetMouse())
 
+-- [Public Registries]
 local Labels = {}
 local Buttons = {}
 local Toggles = {}
 local Options = {}
 local Tooltips = {}
 
+-- [Library Core & State]
 local Library = {
+    -- Platform & Root UI
     LocalPlayer = LocalPlayer,
     DevicePlatform = nil,
     IsMobile = false,
     IsRobloxFocused = true,
-
     ScreenGui = nil,
-
-    SearchText = "",
-    Searching = false,
-
-    ActiveTab = nil,
-    Tabs = {},
-    DependencyBoxes = {},
-    ContextMenus = {},
-    ActiveWindow = nil,
-    Windows = {},
-
     KeybindFrame = nil,
     KeybindContainer = nil,
     SharedUI = {
         ModalElement = nil,
     },
 
+    -- Windows, Tabs & Popups
+    SearchText = "",
+    Searching = false,
+    ActiveTab = nil,
+    Tabs = {},
+    DependencyBoxes = {},
+    ContextMenus = {},
+    ActiveWindow = nil,
+    Windows = {},
     Notifications = {},
     Dialogues = {},
     ActiveDialog = nil,
+
+    -- Status Panel
     StatusPanels = {},
     StatusState = {
         Task = "Idle",
@@ -74,15 +77,22 @@ local Library = {
         MaxLogs = 6,
     },
 
-    Corners = setmetatable({}, { __mode = "k" }),
-
+    -- Visual & Animation Settings
     ToggleKeybind = Enum.KeyCode.RightControl,
     TweenInfo = TweenInfo.new(0.16, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
     NotifyTweenInfo = TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+    NotifySide = "Right",
+    ForceCheckbox = false,
+    ShowToggleFrameInKeybinds = true,
+    ToggleInteractionCooldown = 1,
+    CollapsibleStartCollapsed = true,
+    OriginalMinSize = Vector2.new(480, 360),
+    MinSize = Vector2.new(480, 360),
+    DPIScale = 1,
+    CornerRadius = 4,
+    CornerRadiusDropdown = false,
 
-    Toggled = false,
-    Unloaded = false,
-
+    -- Public Registries
     Labels = Labels,
     Buttons = Buttons,
     Toggles = Toggles,
@@ -94,11 +104,10 @@ local Library = {
         Options = Options,
     },
 
-    NotifySide = "Right",
-    ForceCheckbox = false,
-    ShowToggleFrameInKeybinds = true,
-    ToggleInteractionCooldown = 1,
-    CollapsibleStartCollapsed = true,
+    -- Runtime & Feature Controls
+    Toggled = false,
+    Unloaded = false,
+    CantDragForced = false,
     NotifyOnError = false,
     DebugEnabled = false,
     DebugScopes = {},
@@ -106,9 +115,6 @@ local Library = {
     Throttles = {},
     SignalGroups = {},
     ActiveLoops = {},
-
-    CantDragForced = false,
-
     Signals = {},
     UnloadSignals = {},
     AntiAFKState = {
@@ -126,12 +132,12 @@ local Library = {
     },
     OnObjectChanged = Instance.new("BindableEvent"),
 
-    OriginalMinSize = Vector2.new(480, 360),
-    MinSize = Vector2.new(480, 360),
-    DPIScale = 1,
-    CornerRadius = 4,
-    CornerRadiusDropdown = false,
+    -- Weak Instance Caches
+    Corners = setmetatable({}, { __mode = "k" }),
+    Scales = setmetatable({}, { __mode = "k" }),
+    Registry = {},
 
+    -- Theme Scheme
     Scheme = {
         BackgroundColor = Color3.fromRGB(15, 15, 15),
         ChromeColor = Color3.fromRGB(8, 8, 8),
@@ -148,10 +154,6 @@ local Library = {
         DarkColor = Color3.new(0, 0, 0),
         WhiteColor = Color3.new(1, 1, 1),
     },
-
-    Registry = {},
-    Scales = setmetatable({}, { __mode = "k" }),
-
 }
 
 if RunService:IsStudio() then
@@ -170,6 +172,7 @@ else
     Library.OriginalMinSize = Library.IsMobile and Vector2.new(480, 240) or Vector2.new(480, 360)
 end
 
+-- [Templates]
 local Templates = {
     -- UI
     Frame = {
@@ -392,28 +395,29 @@ local Templates = {
     },
 }
 
--- Scheme
-local SchemeReplaceAlias = {
-    RedColor = "Red",
-    WhiteColor = "White",
+-- [Scheme Helpers]
+local SchemeUtil = {
+    ReplaceAlias = {
+        RedColor = "Red",
+        WhiteColor = "White",
+    },
+    Alias = {
+        Red = "RedColor",
+        White = "WhiteColor",
+    },
 }
 
-local SchemeAlias = {
-    Red = "RedColor",
-    White = "WhiteColor",
-}
-
-local function GetSchemeValue(Index)
+function SchemeUtil.GetValue(Index)
     if not Index then
         return nil
     end
 
-    local ReplaceAliasIndex = SchemeReplaceAlias[Index]
+    local ReplaceAliasIndex = SchemeUtil.ReplaceAlias[Index]
     if ReplaceAliasIndex and Library.Scheme[ReplaceAliasIndex] ~= nil then
         return Library.Scheme[ReplaceAliasIndex]
     end
 
-    local AliasIndex = SchemeAlias[Index]
+    local AliasIndex = SchemeUtil.Alias[Index]
     if AliasIndex and Library.Scheme[AliasIndex] ~= nil then
         warn(string.format("Scheme Value %q is deprecated, please use %q instead.", Index, AliasIndex))
         return Library.Scheme[AliasIndex]
@@ -422,8 +426,35 @@ local function GetSchemeValue(Index)
     return Library.Scheme[Index]
 end
 
--- Base
-local function WaitForEvent(Event, Timeout)
+-- [Input & General Helpers]
+local InputUtil = {}
+
+function InputUtil.IsMouse(Input: InputObject, IncludeM2: boolean?)
+    return Input.UserInputType == Enum.UserInputType.MouseButton1
+        or (IncludeM2 == true and Input.UserInputType == Enum.UserInputType.MouseButton2)
+        or Input.UserInputType == Enum.UserInputType.Touch
+end
+
+function InputUtil.IsClick(Input: InputObject, IncludeM2: boolean?)
+    return InputUtil.IsMouse(Input, IncludeM2)
+        and Input.UserInputState == Enum.UserInputState.Begin
+        and Library.IsRobloxFocused
+end
+
+function InputUtil.IsHover(Input: InputObject)
+    return (Input.UserInputType == Enum.UserInputType.MouseMovement or Input.UserInputType == Enum.UserInputType.Touch)
+        and Input.UserInputState == Enum.UserInputState.Change
+end
+
+function InputUtil.IsDrag(Input: InputObject, IncludeM2: boolean?)
+    return InputUtil.IsMouse(Input, IncludeM2)
+        and (Input.UserInputState == Enum.UserInputState.Begin or Input.UserInputState == Enum.UserInputState.Change)
+        and Library.IsRobloxFocused
+end
+
+local Helpers = {}
+
+function Helpers.WaitForEvent(Event, Timeout)
     local Fired = false
     local Connection = Event:Connect(function()
         Fired = true
@@ -441,36 +472,7 @@ local function WaitForEvent(Event, Timeout)
     return Fired
 end
 
-local function IsMouseInput(Input: InputObject, IncludeM2: boolean?)
-    return Input.UserInputType == Enum.UserInputType.MouseButton1
-        or (IncludeM2 == true and Input.UserInputType == Enum.UserInputType.MouseButton2)
-        or Input.UserInputType == Enum.UserInputType.Touch
-end
-local function IsClickInput(Input: InputObject, IncludeM2: boolean?)
-    return IsMouseInput(Input, IncludeM2)
-        and Input.UserInputState == Enum.UserInputState.Begin
-        and Library.IsRobloxFocused
-end
-local function IsHoverInput(Input: InputObject)
-    return (Input.UserInputType == Enum.UserInputType.MouseMovement or Input.UserInputType == Enum.UserInputType.Touch)
-        and Input.UserInputState == Enum.UserInputState.Change
-end
-local function IsDragInput(Input: InputObject, IncludeM2: boolean?)
-    return IsMouseInput(Input, IncludeM2)
-        and (Input.UserInputState == Enum.UserInputState.Begin or Input.UserInputState == Enum.UserInputState.Change)
-        and Library.IsRobloxFocused
-end
-
-local function GetTableSize(Table: { [any]: any })
-    local Size = 0
-
-    for _, _ in Table do
-        Size += 1
-    end
-
-    return Size
-end
-local function DeferredResize(Target, ...)
+function Helpers.DeferredResize(Target, ...)
     local Args = { n = select("#", ...), ... }
     task.defer(function()
         if not Library.Unloaded and Target and not Target.Destroyed and type(Target.Resize) == "function" then
@@ -478,19 +480,21 @@ local function DeferredResize(Target, ...)
         end
     end)
 end
-local function StopTween(Tween: TweenBase)
+
+function Helpers.StopTween(Tween: TweenBase)
     if not (Tween and Tween.PlaybackState == Enum.PlaybackState.Playing) then
         return
     end
 
     Tween:Cancel()
 end
-local function Trim(Text: string)
+
+function Helpers.Trim(Text: string)
     return Text:match("^%s*(.-)%s*$")
 end
 
 -- Slider display
-local function FormatSliderDisplayValue(Value)
+function Helpers.FormatSliderDisplayValue(Value)
     if typeof(Value) ~= "number" then
         return tostring(Value)
     end
@@ -502,7 +506,7 @@ local function FormatSliderDisplayValue(Value)
     return tostring(math.ceil(Value))
 end
 
-local function GetPlayers(ExcludeLocalPlayer: boolean?)
+function Helpers.GetPlayers(ExcludeLocalPlayer: boolean?)
     local PlayerList = Players:GetPlayers()
 
     if ExcludeLocalPlayer then
@@ -518,7 +522,8 @@ local function GetPlayers(ExcludeLocalPlayer: boolean?)
 
     return PlayerList
 end
-local function GetTeams()
+
+function Helpers.GetTeams()
     local TeamList = Teams:GetTeams()
 
     table.sort(TeamList, function(Team1, Team2)
@@ -538,7 +543,10 @@ function Library:UpdateDependencyBoxes()
     end
 end
 
-local function FilterElementList(Elements, ParentMatch, Search)
+-- [Search & Layout Sync]
+local SearchUtil = {}
+
+function SearchUtil.FilterElementList(Elements, ParentMatch, Search)
     local VisibleElements = 0
 
     for _, ElementInfo in Elements do
@@ -582,7 +590,7 @@ local function FilterElementList(Elements, ParentMatch, Search)
     return VisibleElements
 end
 
-local function CheckDepbox(Box, Search, OverrideMatch)
+function SearchUtil.CheckDepbox(Box, Search, OverrideMatch)
     local VisibleElements = 0
 
     local Match = OverrideMatch or (Box.Name and Box.Name:lower():find(Search, 1, true))
@@ -590,25 +598,26 @@ local function CheckDepbox(Box, Search, OverrideMatch)
         VisibleElements = 1
     end
 
-    VisibleElements += FilterElementList(Box.Elements, Match, Search)
+    VisibleElements += SearchUtil.FilterElementList(Box.Elements, Match, Search)
 
     for _, Depbox in Box.DependencyBoxes do
         if not Depbox.Visible then
             continue
         end
 
-        VisibleElements += CheckDepbox(Depbox, Search, Match)
+        VisibleElements += SearchUtil.CheckDepbox(Depbox, Search, Match)
     end
 
     Box.Holder.Visible = VisibleElements > 0
     if VisibleElements > 0 then
         Box:Resize()
-        DeferredResize(Box)
+        Helpers.DeferredResize(Box)
     end
 
     return VisibleElements
 end
-local function RestoreElementVisibility(Elements)
+
+function SearchUtil.RestoreElementVisibility(Elements)
     for _, ElementInfo in Elements do
         if ElementInfo.Type == "Divider" then
             ElementInfo.Holder.Visible = true
@@ -622,8 +631,8 @@ local function RestoreElementVisibility(Elements)
     end
 end
 
-local function RestoreDepbox(Box)
-    RestoreElementVisibility(Box.Elements)
+function SearchUtil.RestoreDepbox(Box)
+    SearchUtil.RestoreElementVisibility(Box.Elements)
 
     if Box.Update then
         Box:Update(true)
@@ -633,11 +642,11 @@ local function RestoreDepbox(Box)
     end
 
     for _, Depbox in Box.DependencyBoxes do
-        RestoreDepbox(Depbox)
+        SearchUtil.RestoreDepbox(Depbox)
     end
 end
 
-local function DeferredDoubleResize(Tabbox, TargetTab)
+function SearchUtil.DeferredDoubleResize(Tabbox, TargetTab)
     task.defer(function()
         task.wait()
         if not Library.Unloaded and not Tabbox.Destroyed and Tabbox.ActiveTab == TargetTab then
@@ -650,7 +659,7 @@ local function DeferredDoubleResize(Tabbox, TargetTab)
     end)
 end
 
-local function SyncParentGroupboxForTabbox(Tab, Tabbox, ForceVisible)
+function SearchUtil.SyncParentGroupboxForTabbox(Tab, Tabbox, ForceVisible)
     local Parent = Tabbox.BoxHolder.Parent
     if Parent and Parent.Name == "Container" and Parent.Parent then
         for _, gb in Tab.Groupboxes do
@@ -663,7 +672,7 @@ local function SyncParentGroupboxForTabbox(Tab, Tabbox, ForceVisible)
                     gb:ApplyCollapse()
                 else
                     gb:Resize()
-                    DeferredResize(gb)
+                    Helpers.DeferredResize(gb)
                 end
                 break
             end
@@ -671,7 +680,7 @@ local function SyncParentGroupboxForTabbox(Tab, Tabbox, ForceVisible)
     end
 end
 
-local function ApplySearchToTab(Tab, Search)
+function SearchUtil.ApplySearchToTab(Tab, Search)
     if not Tab then
         return
     end
@@ -687,10 +696,10 @@ local function ApplySearchToTab(Tab, Search)
             VisibleElements = 1
         end
 
-        VisibleElements += FilterElementList(Groupbox.Elements, GroupboxMatch, Search)
+        VisibleElements += SearchUtil.FilterElementList(Groupbox.Elements, GroupboxMatch, Search)
 
         for _, Depbox in Groupbox.DependencyBoxes do
-            VisibleElements += CheckDepbox(Depbox, Search, GroupboxMatch)
+            VisibleElements += SearchUtil.CheckDepbox(Depbox, Search, GroupboxMatch)
         end
 
         -- Visibility
@@ -704,7 +713,7 @@ local function ApplySearchToTab(Tab, Search)
             Groupbox:ApplyCollapse()
         else
             Groupbox:Resize()
-            DeferredResize(Groupbox)
+            Helpers.DeferredResize(Groupbox)
         end
     end
 
@@ -722,10 +731,10 @@ local function ApplySearchToTab(Tab, Search)
                 VisibleElements[SubTab] = 1
             end
 
-            VisibleElements[SubTab] += FilterElementList(SubTab.Elements, SubTabMatch, Search)
+            VisibleElements[SubTab] += SearchUtil.FilterElementList(SubTab.Elements, SubTabMatch, Search)
 
             for _, Depbox in SubTab.DependencyBoxes do
-                VisibleElements[SubTab] += CheckDepbox(Depbox, Search, SubTabMatch)
+                VisibleElements[SubTab] += SearchUtil.CheckDepbox(Depbox, Search, SubTabMatch)
             end
         end
 
@@ -736,7 +745,7 @@ local function ApplySearchToTab(Tab, Search)
                 HasVisible = true
 
                 if Tabbox.ActiveTab == SubTab then
-                    DeferredDoubleResize(Tabbox, SubTab)
+                    SearchUtil.DeferredDoubleResize(Tabbox, SubTab)
                 elseif Tabbox.ActiveTab and VisibleElements[Tabbox.ActiveTab] == 0 then
                     SubTab:Show()
                 end
@@ -744,22 +753,22 @@ local function ApplySearchToTab(Tab, Search)
         end
 
         Tabbox.BoxHolder.Visible = VisibleTabs > 0
-        SyncParentGroupboxForTabbox(Tab, Tabbox, VisibleTabs > 0)
+        SearchUtil.SyncParentGroupboxForTabbox(Tab, Tabbox, VisibleTabs > 0)
     end
 
     return HasVisible
 end
 
-local function ResetTab(Tab)
+function SearchUtil.ResetTab(Tab)
     if not Tab then
         return
     end
 
     for _, Groupbox in Tab.Groupboxes do
-        RestoreElementVisibility(Groupbox.Elements)
+        SearchUtil.RestoreElementVisibility(Groupbox.Elements)
 
         for _, Depbox in Groupbox.DependencyBoxes do
-            RestoreDepbox(Depbox)
+            SearchUtil.RestoreDepbox(Depbox)
         end
 
         Groupbox.BoxHolder.Visible = Groupbox.Visible ~= false
@@ -768,16 +777,16 @@ local function ResetTab(Tab)
             Groupbox:ApplyCollapse()
         else
             Groupbox:Resize()
-            DeferredResize(Groupbox)
+            Helpers.DeferredResize(Groupbox)
         end
     end
 
     for _, Tabbox in Tab.Tabboxes do
         for _, SubTab in Tabbox.Tabs do
-            RestoreElementVisibility(SubTab.Elements)
+            SearchUtil.RestoreElementVisibility(SubTab.Elements)
 
             for _, Depbox in SubTab.DependencyBoxes do
-                RestoreDepbox(Depbox)
+                SearchUtil.RestoreDepbox(Depbox)
             end
 
             SubTab.ButtonHolder.Visible = true
@@ -790,11 +799,11 @@ local function ResetTab(Tab)
             if tabToRestore ~= Tabbox.ActiveTab then
                 tabToRestore:Show()
             else
-                DeferredDoubleResize(Tabbox, Tabbox.ActiveTab)
+                SearchUtil.DeferredDoubleResize(Tabbox, Tabbox.ActiveTab)
             end
         end
         Tabbox.BoxHolder.Visible = Tabbox.Visible ~= false
-        SyncParentGroupboxForTabbox(Tab, Tabbox, false)
+        SearchUtil.SyncParentGroupboxForTabbox(Tab, Tabbox, false)
     end
 end
 
@@ -807,7 +816,7 @@ function Library:UpdateSearch(SearchText)
     return nil
 end
 
-local function UpdateWindowSearchState(Window, SearchText)
+function SearchUtil.UpdateWindowSearchState(Window, SearchText)
     Window.Searching = false
     Window.SearchText = SearchText
 
@@ -830,20 +839,20 @@ local function UpdateWindowSearchState(Window, SearchText)
     end
 
     local Search = SearchText:lower()
-    if Trim(Search) == "" then
+    if Helpers.Trim(Search) == "" then
         Window.Searching = false
         Window.LastSearchTab = nil
         Library.Searching = false
 
         for _, Tab in TabsToReset do
-            ResetTab(Tab)
+            SearchUtil.ResetTab(Tab)
         end
 
         return
     end
 
     for _, Tab in TabsToReset do
-        ResetTab(Tab)
+        SearchUtil.ResetTab(Tab)
     end
     if not Window.GlobalSearch and Window.ActiveTab and Window.ActiveTab.IsKeyTab then
         Window.Searching = false
@@ -873,7 +882,7 @@ local function UpdateWindowSearchState(Window, SearchText)
     end
 
     for _, Tab in TabsToSearch do
-        local HasVisible = ApplySearchToTab(Tab, Search)
+        local HasVisible = SearchUtil.ApplySearchToTab(Tab, Search)
         if HasVisible then
             if not FirstVisibleTab then
                 FirstVisibleTab = Tab
@@ -911,6 +920,7 @@ local function UpdateWindowSearchState(Window, SearchText)
     end
 end
 
+-- [Theme Registry & Scaling]
 function Library:AddToRegistry(Object, Properties)
     Library.Registry[Object] = Properties
 end
@@ -922,7 +932,7 @@ end
 function Library:UpdateColorsUsingRegistry()
     for Object, Properties in Library.Registry do
         for Property, Index in Properties do
-            local SchemeValue = GetSchemeValue(Index)
+            local SchemeValue = SchemeUtil.GetValue(Index)
 
             if SchemeValue or typeof(Index) == "function" then
                 Object[Property] = SchemeValue or Index()
@@ -1030,11 +1040,16 @@ function Library:DisconnectSignalGroup(GroupName)
     Library.SignalGroups[GroupName] = nil
 end
 
-local function PackArgs(...)
+-- [Feature, Signal & Async Helpers]
+local FeatureUtil = {
+    ThrottleCount = 0,
+}
+
+function FeatureUtil.PackArgs(...)
     return { n = select("#", ...), ... }
 end
 
-local function UnpackArgs(packed)
+function FeatureUtil.UnpackArgs(packed)
     return UnpackFn(packed, 1, packed.n)
 end
 
@@ -1063,11 +1078,11 @@ function Library:ConnectSignalGroup(GroupName, Signal, Callback)
     return connection
 end
 
-local function IsUtilityActive(State)
+function FeatureUtil.IsUtilityActive(State)
     return State and State.Running and not Library.Unloaded
 end
 
-local function TrackUtilityConnection(State, Connection)
+function FeatureUtil.TrackUtilityConnection(State, Connection)
     if Connection then
         State.Connections = State.Connections or {}
         table.insert(State.Connections, Connection)
@@ -1075,7 +1090,7 @@ local function TrackUtilityConnection(State, Connection)
     return Connection
 end
 
-local function StopUtilityState(State)
+function FeatureUtil.StopUtilityState(State)
     State.Running = false
 
     if State.Loop then
@@ -1116,15 +1131,15 @@ function Library:DebugLog(Scope, Message, ...)
     Library:UtilityLog("Library:" .. tostring(Scope or "General"), formatted)
 end
 
-local function NormalizeAsyncInvocation(contextOrCallback, callbackOrArg, ...)
+function FeatureUtil.NormalizeAsyncInvocation(contextOrCallback, callbackOrArg, ...)
     if type(contextOrCallback) == "function" then
-        return "async", contextOrCallback, PackArgs(callbackOrArg, ...)
+        return "async", contextOrCallback, FeatureUtil.PackArgs(callbackOrArg, ...)
     end
     if type(contextOrCallback) == "string" and contextOrCallback ~= "" and type(callbackOrArg) == "function" then
-        return contextOrCallback, callbackOrArg, PackArgs(...)
+        return contextOrCallback, callbackOrArg, FeatureUtil.PackArgs(...)
     end
     if type(contextOrCallback) == "table" and type(contextOrCallback.Name) == "string" and type(callbackOrArg) == "function" then
-        return contextOrCallback.Name, callbackOrArg, PackArgs(...)
+        return contextOrCallback.Name, callbackOrArg, FeatureUtil.PackArgs(...)
     end
     return nil, nil, nil
 end
@@ -1146,8 +1161,6 @@ function Library:GetOptionNumber(container, key, defaultValue)
     return tonumber(defaultValue) or 0
 end
 
-local throttleCount = 0
-
 function Library:ThrottleReady(Key, Cooldown)
     if type(Key) ~= "string" or Key == "" then
         return true
@@ -1164,10 +1177,10 @@ function Library:UseThrottle(Key)
     end
 
     if Library.Throttles[Key] == nil then
-        throttleCount += 1
-        if throttleCount >= 200 then
+        FeatureUtil.ThrottleCount += 1
+        if FeatureUtil.ThrottleCount >= 200 then
             table.clear(Library.Throttles)
-            throttleCount = 1
+            FeatureUtil.ThrottleCount = 1
         end
     end
     Library.Throttles[Key] = os.clock()
@@ -1189,7 +1202,7 @@ function Library:RunProtectedAsync(Callback, PackedArgs, Scope)
 
     local ok, err
     if PackedArgs and PackedArgs.n > 0 then
-        ok, err = xpcall(Callback, debug.traceback, UnpackArgs(PackedArgs))
+        ok, err = xpcall(Callback, debug.traceback, FeatureUtil.UnpackArgs(PackedArgs))
     else
         ok, err = xpcall(Callback, debug.traceback)
     end
@@ -1207,7 +1220,7 @@ function Library:RunProtectedAsync(Callback, PackedArgs, Scope)
 end
 
 function Library:TaskSpawn(contextOrCallback, callbackOrArg, ...)
-    local scope, callback, packed = NormalizeAsyncInvocation(contextOrCallback, callbackOrArg, ...)
+    local scope, callback, packed = FeatureUtil.NormalizeAsyncInvocation(contextOrCallback, callbackOrArg, ...)
     if type(callback) ~= "function" then
         return nil
     end
@@ -1218,7 +1231,7 @@ function Library:TaskSpawn(contextOrCallback, callbackOrArg, ...)
 end
 
 function Library:TaskDefer(contextOrCallback, callbackOrArg, ...)
-    local scope, callback, packed = NormalizeAsyncInvocation(contextOrCallback, callbackOrArg, ...)
+    local scope, callback, packed = FeatureUtil.NormalizeAsyncInvocation(contextOrCallback, callbackOrArg, ...)
     if type(callback) ~= "function" then
         return nil
     end
@@ -1302,7 +1315,7 @@ function Library:CreateNamedTaskLoop(Name, Func, ...)
     local placeholder = {}
     Library.ActiveLoops[Name] = placeholder
 
-    local packed = PackArgs(...)
+    local packed = FeatureUtil.PackArgs(...)
     local handle
     handle = Library:TaskSpawn(Name, function()
         Library:RunProtectedAsync(Func, packed, Name)
@@ -1336,19 +1349,24 @@ function Library:DestroyAllNamedTaskLoops()
     end
 end
 
-local LOG_LEVEL_COLORS = {
-    info = "#D8D8D8",
-    success = "#50DC78",
-    warn = "#FFFF00",
-    error = "#FF5050",
+-- [Status State & Formatting]
+local StatusInternal = {
+    LogLevelColors = {
+        info = "#D8D8D8",
+        success = "#50DC78",
+        warn = "#FFFF00",
+        error = "#FF5050",
+    },
+    RefreshThread = nil,
+    ClockThread = nil,
 }
 
-local function EscapeRichText(str): string
+function StatusInternal.EscapeRichText(str): string
     local escaped = tostring(str or ""):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;")
     return escaped
 end
 
-local function FormatElapsed(seconds)
+function StatusInternal.FormatElapsed(seconds)
     local total = math.max(math.floor(tonumber(seconds) or 0), 0)
     local h = math.floor(total / 3600)
     local m = math.floor((total % 3600) / 60)
@@ -1359,10 +1377,7 @@ local function FormatElapsed(seconds)
     return string.format("%02d:%02d", m, s)
 end
 
-local statusRefreshThread = nil
-local statusClockThread = nil
-
-local function refreshStatusPanels()
+function StatusInternal.RefreshPanels()
     if Library.Unloaded then
         return
     end
@@ -1377,42 +1392,42 @@ local function refreshStatusPanels()
     end
 end
 
-local function ensureStatusClock()
-    if statusClockThread or Library.Unloaded then
+function StatusInternal.EnsureClock()
+    if StatusInternal.ClockThread or Library.Unloaded then
         return
     end
     if Library.StatusState.StartedAt == nil or #Library.StatusPanels == 0 then
         return
     end
 
-    statusClockThread = task.spawn(function()
+    StatusInternal.ClockThread = task.spawn(function()
         while not Library.Unloaded and Library.StatusState.StartedAt ~= nil and #Library.StatusPanels > 0 do
             task.wait(1)
             if Library.Unloaded or Library.StatusState.StartedAt == nil or #Library.StatusPanels == 0 then
                 break
             end
-            refreshStatusPanels()
+            StatusInternal.RefreshPanels()
         end
-        statusClockThread = nil
+        StatusInternal.ClockThread = nil
     end)
 end
 
-local function scheduleStatusRefresh()
+function StatusInternal.ScheduleRefresh()
     if Library.Unloaded then
         return
     end
-    ensureStatusClock()
-    if statusRefreshThread then
+    StatusInternal.EnsureClock()
+    if StatusInternal.RefreshThread then
         return
     end
 
-    statusRefreshThread = task.delay(0.08, function()
-        statusRefreshThread = nil
-        refreshStatusPanels()
+    StatusInternal.RefreshThread = task.delay(0.08, function()
+        StatusInternal.RefreshThread = nil
+        StatusInternal.RefreshPanels()
     end)
 end
 
-local function applyStatusTargetAndProgress(state, fields, resetMissing)
+function StatusInternal.ApplyTargetAndProgress(state, fields, resetMissing)
     if fields.Target == false or fields.Target == "" then
         state.Target = nil
     elseif fields.Target ~= nil then
@@ -1466,7 +1481,7 @@ function Library:SetStatus(Info)
         state.Detail = "Waiting for activity..."
     end
 
-    applyStatusTargetAndProgress(state, Info, true)
+    StatusInternal.ApplyTargetAndProgress(state, Info, true)
 
     if nextState == "Idle" then
         state.StartedAt = nil
@@ -1474,7 +1489,7 @@ function Library:SetStatus(Info)
         state.StartedAt = os.clock()
     end
 
-    scheduleStatusRefresh()
+    StatusInternal.ScheduleRefresh()
 end
 
 function Library:UpdateStatus(Patch)
@@ -1500,9 +1515,9 @@ function Library:UpdateStatus(Patch)
     if Patch.Detail ~= nil then
         state.Detail = tostring(Patch.Detail)
     end
-    applyStatusTargetAndProgress(state, Patch, false)
+    StatusInternal.ApplyTargetAndProgress(state, Patch, false)
 
-    scheduleStatusRefresh()
+    StatusInternal.ScheduleRefresh()
 end
 
 function Library:ClearStatus(TaskName)
@@ -1519,7 +1534,7 @@ function Library:ClearStatus(TaskName)
     state.ProgressText = nil
     state.StartedAt = nil
 
-    scheduleStatusRefresh()
+    StatusInternal.ScheduleRefresh()
 end
 
 function Library:SetStatusMetric(Key, Value)
@@ -1538,7 +1553,7 @@ function Library:SetStatusMetric(Key, Value)
         state.Metrics[Key] = Value
     end
 
-    scheduleStatusRefresh()
+    StatusInternal.ScheduleRefresh()
 end
 
 function Library:IncrementStatusMetric(Key, Delta)
@@ -1562,7 +1577,7 @@ function Library:PushStatusLog(Message, Level)
 
     local state = Library.StatusState
     local level = type(Level) == "string" and Level:lower() or "info"
-    if not LOG_LEVEL_COLORS[level] then
+    if not StatusInternal.LogLevelColors[level] then
         level = "info"
     end
 
@@ -1577,12 +1592,12 @@ function Library:PushStatusLog(Message, Level)
         table.remove(state.Logs, 1)
     end
 
-    scheduleStatusRefresh()
+    StatusInternal.ScheduleRefresh()
 end
 
 function Library:ClearStatusLogs()
     table.clear(Library.StatusState.Logs)
-    scheduleStatusRefresh()
+    StatusInternal.ScheduleRefresh()
 end
 
 function Library:FormatStatusText()
@@ -1789,7 +1804,8 @@ function Library:RegisterFeature(Config)
     }
 end
 
-local function DisableSignalConnections(Signal)
+-- [Anti-AFK & Pause Bypass]
+function FeatureUtil.DisableSignalConnections(Signal)
     local getConnectionsFn = getconnections or get_signal_cons
     if not (Signal and getConnectionsFn) then
         return
@@ -1808,18 +1824,18 @@ end
 
 -- Anti-AFK cleanup
 function Library:DisableIdledConnections()
-    DisableSignalConnections(LocalPlayer.Idled)
+    FeatureUtil.DisableSignalConnections(LocalPlayer.Idled)
 end
 
 -- Anti-AFK stop
 function Library:StopAntiAFK()
-    StopUtilityState(Library.AntiAFKState)
+    FeatureUtil.StopUtilityState(Library.AntiAFKState)
 end
 
 -- Anti-AFK start
 function Library:StartAntiAFK(Config)
     local state = Library.AntiAFKState
-    if Library.Unloaded or IsUtilityActive(state) then
+    if Library.Unloaded or FeatureUtil.IsUtilityActive(state) then
         return not Library.Unloaded
     end
 
@@ -1834,8 +1850,8 @@ function Library:StartAntiAFK(Config)
         Library:DisableIdledConnections()
     end
 
-    TrackUtilityConnection(state, LocalPlayer.Idled:Connect(function()
-        if not IsUtilityActive(state) then
+    FeatureUtil.TrackUtilityConnection(state, LocalPlayer.Idled:Connect(function()
+        if not FeatureUtil.IsUtilityActive(state) then
             return
         end
 
@@ -1857,7 +1873,7 @@ end
 
 -- Pause bypass stop
 function Library:StopPauseBypass()
-    StopUtilityState(Library.PauseBypassState)
+    FeatureUtil.StopUtilityState(Library.PauseBypassState)
 end
 
 -- Pause bypass apply
@@ -1888,10 +1904,10 @@ function Library:StartPauseBypass(Config)
     state.Running = true
     state.Interval = math.max(tonumber(Config.Interval) or state.Interval or 2, 0.25)
 
-    DisableSignalConnections(LocalPlayer:GetPropertyChangedSignal("GameplayPaused"))
+    FeatureUtil.DisableSignalConnections(LocalPlayer:GetPropertyChangedSignal("GameplayPaused"))
 
-    TrackUtilityConnection(state, LocalPlayer:GetPropertyChangedSignal("GameplayPaused"):Connect(function()
-        if IsUtilityActive(state) then
+    FeatureUtil.TrackUtilityConnection(state, LocalPlayer:GetPropertyChangedSignal("GameplayPaused"):Connect(function()
+        if FeatureUtil.IsUtilityActive(state) then
             Library:ApplyPauseBypass()
         end
     end))
@@ -1899,9 +1915,9 @@ function Library:StartPauseBypass(Config)
     Library:ApplyPauseBypass()
 
     state.Loop = task.spawn(function()
-        while IsUtilityActive(state) do
+        while FeatureUtil.IsUtilityActive(state) do
             task.wait(state.Interval)
-            if IsUtilityActive(state) then
+            if FeatureUtil.IsUtilityActive(state) then
                 Library:ApplyPauseBypass()
             end
         end
@@ -1910,7 +1926,8 @@ function Library:StartPauseBypass(Config)
     return true
 end
 
-local function IsValidCustomIcon(Icon: string)
+-- [Icons & Instance Construction]
+function Helpers.IsValidCustomIcon(Icon: string)
     return typeof(Icon) == "string"
         and (Icon:match("rbxasset") or Icon:match("roblox%.com/asset/%?id=") or Icon:match("rbxthumb://type="))
 end
@@ -1922,7 +1939,7 @@ type Icon = {
     Custom: boolean?,
 }
 
-local function BuildAssetIcon(assetId: number): Icon
+function Helpers.BuildAssetIcon(assetId: number): Icon
     return {
         Url = string.format("rbxassetid://%d", assetId),
         ImageRectOffset = Vector2.zero,
@@ -1932,7 +1949,7 @@ local function BuildAssetIcon(assetId: number): Icon
 end
 
 function Library:GetCustomIcon(IconName: string)
-    if not IsValidCustomIcon(IconName) then
+    if not Helpers.IsValidCustomIcon(IconName) then
         return nil
     end
 
@@ -1969,7 +1986,7 @@ local function FillInstance(Table: { [string]: any }, Object: GuiObject)
             ThemeProperties[key] = nil
         
         elseif key ~= "Text" then
-            local SchemeValue = GetSchemeValue(value)
+            local SchemeValue = SchemeUtil.GetValue(value)
 
             if SchemeValue or typeof(value) == "function" then
                 ThemeProperties[key] = value
@@ -2119,7 +2136,7 @@ function Library:RefreshElementLayout(Groupbox, Holder, Visible)
     end
     if Groupbox and Groupbox.Resize then
         Groupbox:Resize()
-        DeferredResize(Groupbox)
+        Helpers.DeferredResize(Groupbox)
     end
 end
 
@@ -2204,7 +2221,8 @@ function Library:RemoveTableReference(container, key, value)
     end
 end
 
-local function SafeDestroy(item)
+-- [Lifecycle & Destruction Helpers]
+function Helpers.SafeDestroy(item)
     if type(item) == "table" and type(item.Destroy) == "function" and not item.Destroyed then
         item:Destroy()
     elseif type(item) == "table" and typeof(item.Holder) == "Instance" and item.Holder.Parent then
@@ -2218,7 +2236,7 @@ function Library:DestroyCollection(items)
     end
 
     for index = #items, 1, -1 do
-        SafeDestroy(items[index])
+        Helpers.SafeDestroy(items[index])
     end
 end
 
@@ -2232,7 +2250,7 @@ function Library:DestroyTableValues(items)
         snapshot[#snapshot + 1] = item
     end
     for index = #snapshot, 1, -1 do
-        SafeDestroy(snapshot[index])
+        Helpers.SafeDestroy(snapshot[index])
     end
 end
 
@@ -2281,7 +2299,7 @@ function Library:DestroyComponent(component)
 
     if component.Groupbox and type(component.Groupbox.Resize) == "function" then
         component.Groupbox:Resize()
-        DeferredResize(component.Groupbox)
+        Helpers.DeferredResize(component.Groupbox)
     end
 end
 
@@ -2339,7 +2357,7 @@ function Library:SafeCallback(Func: (...any) -> ...any, ...: any)
         return
     end
 
-    local Result = PackArgs(xpcall(Func, tracebackHandler, ...))
+    local Result = FeatureUtil.PackArgs(xpcall(Func, tracebackHandler, ...))
 
     if not Result[1] then
         task.defer(error, Result[2])
@@ -2560,7 +2578,7 @@ local function BindDragSession(DragFrame: GuiObject, Config)
     end
 
     local beganConn = Library:GiveSignal(DragFrame.InputBegan:Connect(function(Input: InputObject)
-        if not IsClickInput(Input) or (Config.CanStart and not Config.CanStart()) then
+        if not InputUtil.IsClick(Input) or (Config.CanStart and not Config.CanStart()) then
             return
         end
 
@@ -2589,7 +2607,7 @@ local function BindDragSession(DragFrame: GuiObject, Config)
             return
         end
 
-        if Dragging and IsHoverInput(Input) then
+        if Dragging and InputUtil.IsHover(Input) then
             Config.OnMove(Input.Position - StartPos)
         end
     end))
@@ -3021,7 +3039,7 @@ Library:GiveSignal(UserInputService.InputBegan:Connect(function(Input: InputObje
         return
     end
 
-    if IsClickInput(Input, true) then
+    if InputUtil.IsClick(Input, true) then
         local Location = Input.Position
 
         if
@@ -3231,13 +3249,13 @@ function Library:Unload()
         end)
     end
 
-    if statusRefreshThread then
-        pcall(task.cancel, statusRefreshThread)
-        statusRefreshThread = nil
+    if StatusInternal.RefreshThread then
+        pcall(task.cancel, StatusInternal.RefreshThread)
+        StatusInternal.RefreshThread = nil
     end
-    if statusClockThread then
-        pcall(task.cancel, statusClockThread)
-        statusClockThread = nil
+    if StatusInternal.ClockThread then
+        pcall(task.cancel, StatusInternal.ClockThread)
+        StatusInternal.ClockThread = nil
     end
 
     table.clear(Library.Tabs)
@@ -3250,7 +3268,7 @@ function Library:Unload()
     table.clear(Library.StatusPanels)
     table.clear(Library.Windows)
     table.clear(Library.Throttles)
-    throttleCount = 0
+    FeatureUtil.ThrottleCount = 0
     table.clear(Library.DebugScopes)
 
     if Library.StatusState then
@@ -3301,62 +3319,62 @@ function Library:Unload()
     end
 end
 
-local CheckIcon = BuildAssetIcon(136734716346836)
-local ArrowIcon = BuildAssetIcon(97701193495928)
-local ArrowDownIcon = BuildAssetIcon(128259194661926)
-local ResizeIcon = BuildAssetIcon(121257222570504)
-local KeyIcon = BuildAssetIcon(113969619760808)
-
--- Special keys
-local SpecialKeys = {
-    ["MB1"] = Enum.UserInputType.MouseButton1,
-    ["MB2"] = Enum.UserInputType.MouseButton2,
-    ["MB3"] = Enum.UserInputType.MouseButton3,
+-- [Builtin Icons & Key Utilities]
+local BuiltinIcons = {
+    Check = Helpers.BuildAssetIcon(136734716346836),
+    Arrow = Helpers.BuildAssetIcon(97701193495928),
+    ArrowDown = Helpers.BuildAssetIcon(128259194661926),
+    Resize = Helpers.BuildAssetIcon(121257222570504),
+    Key = Helpers.BuildAssetIcon(113969619760808),
 }
 
-local SpecialKeysInput = {
-    [Enum.UserInputType.MouseButton1] = "MB1",
-    [Enum.UserInputType.MouseButton2] = "MB2",
-    [Enum.UserInputType.MouseButton3] = "MB3",
+local KeyUtil = {
+    SpecialKeys = {
+        ["MB1"] = Enum.UserInputType.MouseButton1,
+        ["MB2"] = Enum.UserInputType.MouseButton2,
+        ["MB3"] = Enum.UserInputType.MouseButton3,
+    },
+    SpecialKeysInput = {
+        [Enum.UserInputType.MouseButton1] = "MB1",
+        [Enum.UserInputType.MouseButton2] = "MB2",
+        [Enum.UserInputType.MouseButton3] = "MB3",
+    },
+    Modifiers = {
+        ["LAlt"] = Enum.KeyCode.LeftAlt,
+        ["RAlt"] = Enum.KeyCode.RightAlt,
+
+        ["LCtrl"] = Enum.KeyCode.LeftControl,
+        ["RCtrl"] = Enum.KeyCode.RightControl,
+
+        ["LShift"] = Enum.KeyCode.LeftShift,
+        ["RShift"] = Enum.KeyCode.RightShift,
+
+        ["Tab"] = Enum.KeyCode.Tab,
+        ["CapsLock"] = Enum.KeyCode.CapsLock,
+    },
+    ModifiersInput = {
+        [Enum.KeyCode.LeftAlt] = "LAlt",
+        [Enum.KeyCode.RightAlt] = "RAlt",
+
+        [Enum.KeyCode.LeftControl] = "LCtrl",
+        [Enum.KeyCode.RightControl] = "RCtrl",
+
+        [Enum.KeyCode.LeftShift] = "LShift",
+        [Enum.KeyCode.RightShift] = "RShift",
+
+        [Enum.KeyCode.Tab] = "Tab",
+        [Enum.KeyCode.CapsLock] = "CapsLock",
+    },
 }
 
--- Modifiers
-local Modifiers = {
-    ["LAlt"] = Enum.KeyCode.LeftAlt,
-    ["RAlt"] = Enum.KeyCode.RightAlt,
-
-    ["LCtrl"] = Enum.KeyCode.LeftControl,
-    ["RCtrl"] = Enum.KeyCode.RightControl,
-
-    ["LShift"] = Enum.KeyCode.LeftShift,
-    ["RShift"] = Enum.KeyCode.RightShift,
-
-    ["Tab"] = Enum.KeyCode.Tab,
-    ["CapsLock"] = Enum.KeyCode.CapsLock,
-}
-
-local ModifiersInput = {
-    [Enum.KeyCode.LeftAlt] = "LAlt",
-    [Enum.KeyCode.RightAlt] = "RAlt",
-
-    [Enum.KeyCode.LeftControl] = "LCtrl",
-    [Enum.KeyCode.RightControl] = "RCtrl",
-
-    [Enum.KeyCode.LeftShift] = "LShift",
-    [Enum.KeyCode.RightShift] = "RShift",
-
-    [Enum.KeyCode.Tab] = "Tab",
-    [Enum.KeyCode.CapsLock] = "CapsLock",
-}
-
-local function IsModifierInput(Input)
-    return Input.UserInputType == Enum.UserInputType.Keyboard and ModifiersInput[Input.KeyCode] ~= nil
+function KeyUtil.IsModifierInput(Input)
+    return Input.UserInputType == Enum.UserInputType.Keyboard and KeyUtil.ModifiersInput[Input.KeyCode] ~= nil
 end
 
-local function GetActiveModifiers()
+function KeyUtil.GetActiveModifiers()
     local ActiveModifiers = {}
 
-    for Name, Input in Modifiers do
+    for Name, Input in KeyUtil.Modifiers do
         if not UserInputService:IsKeyDown(Input) then
             continue
         end
@@ -3367,12 +3385,12 @@ local function GetActiveModifiers()
     return ActiveModifiers
 end
 
-local function AreModifiersHeld(Required)
+function KeyUtil.AreModifiersHeld(Required)
     if not (typeof(Required) == "table" and next(Required) ~= nil) then
         return true
     end
 
-    local ActiveModifiers = GetActiveModifiers()
+    local ActiveModifiers = KeyUtil.GetActiveModifiers()
     for _, Name in Required do
         if not table.find(ActiveModifiers, Name) then
             return false
@@ -3382,12 +3400,12 @@ local function AreModifiersHeld(Required)
     return true
 end
 
-local function IsInputDown(Input)
+function KeyUtil.IsInputDown(Input)
     if not Input then
         return false
     end
 
-    if SpecialKeysInput[Input.UserInputType] ~= nil then
+    if KeyUtil.SpecialKeysInput[Input.UserInputType] ~= nil then
         return UserInputService:IsMouseButtonPressed(Input.UserInputType)
             and not UserInputService:GetFocusedTextBox()
     elseif Input.UserInputType == Enum.UserInputType.Keyboard then
@@ -3397,17 +3415,17 @@ local function IsInputDown(Input)
     end
 end
 
-local function ConvertToInputModifiers(CurrentModifiers)
+function KeyUtil.ConvertToInputModifiers(CurrentModifiers)
     local InputModifiers = {}
 
     for _, name in CurrentModifiers do
-        table.insert(InputModifiers, Modifiers[name])
+        table.insert(InputModifiers, KeyUtil.Modifiers[name])
     end
 
     return InputModifiers
 end
 
-local function VerifyModifiers(CurrentModifiers)
+function KeyUtil.VerifyModifiers(CurrentModifiers)
     if typeof(CurrentModifiers) ~= "table" then
         return {}
     end
@@ -3415,7 +3433,7 @@ local function VerifyModifiers(CurrentModifiers)
     local ValidModifiers = {}
 
     for _, name in CurrentModifiers do
-        if not Modifiers[name] then
+        if not KeyUtil.Modifiers[name] then
             continue
         end
 
@@ -3426,6 +3444,7 @@ local function VerifyModifiers(CurrentModifiers)
 end
 
 
+-- [Component Mixins: BaseAddons]
 local BaseAddons = {}
 do
     local Funcs = {}
@@ -3480,7 +3499,7 @@ do
 
         local Picking = false
 
-        KeyPicker.Modifiers = VerifyModifiers(KeyPicker.Modifiers)
+        KeyPicker.Modifiers = KeyUtil.VerifyModifiers(KeyPicker.Modifiers)
 
         local Picker = New("TextButton", {
             BackgroundColor3 = "MainColor",
@@ -3527,10 +3546,10 @@ do
             Library:AddOutline(Checkbox)
 
             local CheckImage = New("ImageLabel", {
-                Image = CheckIcon.Url,
+                Image = BuiltinIcons.Check.Url,
                 ImageColor3 = "FontColor",
-                ImageRectOffset = CheckIcon.ImageRectOffset,
-                ImageRectSize = CheckIcon.ImageRectSize,
+                ImageRectOffset = BuiltinIcons.Check.ImageRectOffset,
+                ImageRectSize = BuiltinIcons.Check.ImageRectSize,
                 ImageTransparency = 1,
                 Position = UDim2.fromOffset(2, 2),
                 Size = UDim2.new(1, -4, 1, -4),
@@ -3682,12 +3701,12 @@ do
                     return false
                 end
 
-                if not AreModifiersHeld(KeyPicker.Modifiers) then
+                if not KeyUtil.AreModifiersHeld(KeyPicker.Modifiers) then
                     return false
                 end
 
-                if SpecialKeys[Key] ~= nil then
-                    return UserInputService:IsMouseButtonPressed(SpecialKeys[Key])
+                if KeyUtil.SpecialKeys[Key] ~= nil then
+                    return UserInputService:IsMouseButtonPressed(KeyUtil.SpecialKeys[Key])
                         and not UserInputService:GetFocusedTextBox()
                 else
                     return UserInputService:IsKeyDown(Enum.KeyCode[Key]) and not UserInputService:GetFocusedTextBox()
@@ -3731,8 +3750,8 @@ do
 
             if Key == nil or Key == "None" then
                 Key = nil
-            elseif SpecialKeys[Key] ~= nil then
-                KeyCode = SpecialKeys[Key]
+            elseif KeyUtil.SpecialKeys[Key] ~= nil then
+                KeyCode = KeyUtil.SpecialKeys[Key]
             else
                 local ok, resolved = pcall(function()
                     return Enum.KeyCode[Key]
@@ -3754,7 +3773,7 @@ do
             end
 
             KeyPicker.Modifiers =
-                VerifyModifiers(if typeof(Modifiers) == "table" then Modifiers else KeyPicker.Modifiers)
+                KeyUtil.VerifyModifiers(if typeof(Modifiers) == "table" then Modifiers else KeyPicker.Modifiers)
             KeyPicker.DisplayValue = if next(KeyPicker.Modifiers) ~= nil
                 then (table.concat(KeyPicker.Modifiers, " + ") .. " + " .. KeyPicker.Value)
                 else KeyPicker.Value
@@ -3763,7 +3782,7 @@ do
                 ModeButtons[Mode]:Select()
             end
 
-            local NewModifiers = ConvertToInputModifiers(KeyPicker.Modifiers)
+            local NewModifiers = KeyUtil.ConvertToInputModifiers(KeyPicker.Modifiers)
             Library:SafeCallback(KeyPicker.ChangedCallback, KeyCode, NewModifiers)
             Library:DispatchListeners(KeyPicker.ChangedCallbacks, KeyCode, NewModifiers)
 
@@ -3800,13 +3819,13 @@ do
                     return false
                 end
 
-                local IsMod = IsModifierInput(Input)
+                local IsMod = KeyUtil.IsModifierInput(Input)
                 local KeyName
-                if SpecialKeysInput[Input.UserInputType] ~= nil then
-                    KeyName = SpecialKeysInput[Input.UserInputType]
+                if KeyUtil.SpecialKeysInput[Input.UserInputType] ~= nil then
+                    KeyName = KeyUtil.SpecialKeysInput[Input.UserInputType]
                 elseif Input.UserInputType == Enum.UserInputType.Keyboard then
                     if IsMod then
-                        KeyName = ModifiersInput[Input.KeyCode]
+                        KeyName = KeyUtil.ModifiersInput[Input.KeyCode]
                     else
                         KeyName = Input.KeyCode.Name
                     end
@@ -3845,7 +3864,7 @@ do
             end
 
             -- Modifiers
-            if Input.KeyCode ~= Enum.KeyCode.Escape and IsModifierInput(Input) then
+            if Input.KeyCode ~= Enum.KeyCode.Escape and KeyUtil.IsModifierInput(Input) then
                 local StopLoop = false
 
                 repeat
@@ -3855,8 +3874,8 @@ do
 
                         if UserInputService:IsKeyDown(Input.KeyCode) then
                             -- Add modifier
-                            if not table.find(ActiveModifiers, ModifiersInput[Input.KeyCode]) then
-                                ActiveModifiers[#ActiveModifiers + 1] = ModifiersInput[Input.KeyCode]
+                            if not table.find(ActiveModifiers, KeyUtil.ModifiersInput[Input.KeyCode]) then
+                                ActiveModifiers[#ActiveModifiers + 1] = KeyUtil.ModifiersInput[Input.KeyCode]
                                 KeyPicker:Display(table.concat(ActiveModifiers, " + ") .. " + ...")
                             end
 
@@ -3872,11 +3891,11 @@ do
                             end
 
                             -- Stop on key
-                            if not IsModifierInput(Input) then
+                            if not KeyUtil.IsModifierInput(Input) then
                                 break
                             end
                         else
-                            if not table.find(ActiveModifiers, ModifiersInput[Input.KeyCode]) then
+                            if not table.find(ActiveModifiers, KeyUtil.ModifiersInput[Input.KeyCode]) then
                                 break -- Modifier is meant to be used as a normal key --
                             end
                         end
@@ -3891,8 +3910,8 @@ do
             end
 
             local Key = "Unknown"
-            if SpecialKeysInput[Input.UserInputType] ~= nil then
-                Key = SpecialKeysInput[Input.UserInputType]
+            if KeyUtil.SpecialKeysInput[Input.UserInputType] ~= nil then
+                Key = KeyUtil.SpecialKeysInput[Input.UserInputType]
             elseif Input.UserInputType == Enum.UserInputType.Keyboard then
                 Key = Input.KeyCode == Enum.KeyCode.Escape and "None" or Input.KeyCode.Name
             end
@@ -3904,7 +3923,7 @@ do
 
             repeat
                 task.wait()
-            until not IsInputDown(Input) or UserInputService:GetFocusedTextBox()
+            until not KeyUtil.IsInputDown(Input) or UserInputService:GetFocusedTextBox()
             Picking = false
         end)
         Picker.MouseButton2Click:Connect(MenuTable.Toggle)
@@ -3926,14 +3945,14 @@ do
             end
 
             local Key = KeyPicker.Value
-            local HoldingModifiers = AreModifiersHeld(KeyPicker.Modifiers)
+            local HoldingModifiers = KeyUtil.AreModifiersHeld(KeyPicker.Modifiers)
             local HoldingKey = false
 
             if
                 Key
                 and HoldingModifiers == true
                 and (
-                    SpecialKeysInput[Input.UserInputType] == Key
+                    KeyUtil.SpecialKeysInput[Input.UserInputType] == Key
                     or (Input.UserInputType == Enum.UserInputType.Keyboard and Input.KeyCode.Name == Key)
                 )
             then
@@ -3998,6 +4017,7 @@ do
     BaseAddons.__index = Funcs
 end
 
+-- [Component Mixins: BaseGroupbox]
 local BaseGroupbox = {}
 do
     local Funcs = {}
@@ -4213,7 +4233,7 @@ do
             end
 
             Groupbox:Resize()
-            DeferredResize(Groupbox)
+            Helpers.DeferredResize(Groupbox)
         end
 
         if Label.DoesWrap then
@@ -4509,7 +4529,7 @@ do
             local state = Library.StatusState
             local stateName = tostring(state.State or "Idle")
 
-            local timerText = state.StartedAt and FormatElapsed(os.clock() - state.StartedAt) or ""
+            local timerText = state.StartedAt and StatusInternal.FormatElapsed(os.clock() - state.StartedAt) or ""
             if cached.Timer ~= timerText then
                 cached.Timer = timerText
                 TimerLabel.Text = timerText
@@ -4525,14 +4545,14 @@ do
                 and state.Task ~= "Idle"
             local actionText = hasCustomDetail and state.Detail
                 or (hasCustomTask and state.Task or "")
-            local detailText = EscapeRichText(actionText)
+            local detailText = StatusInternal.EscapeRichText(actionText)
             if cached.Detail ~= detailText then
                 cached.Detail = detailText
                 DetailLabel.Text = detailText
             end
 
             local targetText = (type(state.Target) == "string" and state.Target ~= "")
-                and ("<b>Target:</b> " .. EscapeRichText(state.Target))
+                and ("<b>Target:</b> " .. StatusInternal.EscapeRichText(state.Target))
                 or ""
             if cached.Target ~= targetText then
                 cached.Target = targetText
@@ -4546,7 +4566,7 @@ do
                     cached.Progress = p
                     ProgressFill.Size = UDim2.fromScale(p, 1)
                 end
-                local pText = state.ProgressText and EscapeRichText(state.ProgressText)
+                local pText = state.ProgressText and StatusInternal.EscapeRichText(state.ProgressText)
                     or string.format("%d%%", math.floor(p * 100 + 0.5))
                 if cached.ProgressText ~= pText then
                     cached.ProgressText = pText
@@ -4568,8 +4588,8 @@ do
                     if val ~= nil then
                         table.insert(metricLines, string.format(
                             "<b>%s:</b> %s",
-                            EscapeRichText(key),
-                            EscapeRichText(tostring(val))
+                            StatusInternal.EscapeRichText(key),
+                            StatusInternal.EscapeRichText(tostring(val))
                         ))
                     end
                 end
@@ -4589,12 +4609,12 @@ do
                 local startIdx = math.max(1, totalLogs - StatusPanel.MaxLogs + 1)
                 for i = totalLogs, startIdx, -1 do
                     local entry = state.Logs[i]
-                    local lvlColor = LOG_LEVEL_COLORS[entry.Level] or LOG_LEVEL_COLORS.info
+                    local lvlColor = StatusInternal.LogLevelColors[entry.Level] or StatusInternal.LogLevelColors.info
                     table.insert(logLines, string.format(
                         "<font color='#808080'>[%s]</font> <font color='%s'>%s</font>",
-                        EscapeRichText(entry.Time),
+                        StatusInternal.EscapeRichText(entry.Time),
                         lvlColor,
-                        EscapeRichText(entry.Text)
+                        StatusInternal.EscapeRichText(entry.Text)
                     ))
                 end
                 local logsText = table.concat(logLines, "\n")
@@ -4644,7 +4664,7 @@ do
         Library:BindComponentLifecycle(StatusPanel, Groupbox, nil, nil)
 
         StatusPanel:Refresh()
-        ensureStatusClock()
+        StatusInternal.EnsureClock()
         Groupbox:Resize()
 
         return StatusPanel
@@ -4779,7 +4799,7 @@ do
                     Button.Base.TextColor3 = Color3.fromRGB(0, 255, 0)
                     Library.Registry[Button.Base].TextColor3 = function() return Color3.fromRGB(0, 255, 0) end
 
-                    local Clicked = WaitForEvent(Button.Base.MouseButton1Click, 1.5)
+                    local Clicked = Helpers.WaitForEvent(Button.Base.MouseButton1Click, 1.5)
 
                     Button.Base.Text = Button.Text
                     Button.Base.TextColor3 = Button.Risky and Library.Scheme.RedColor or Library.Scheme.FontColor
@@ -4804,7 +4824,7 @@ do
                     return
                 end
 
-                StopTween(Target.Tween)
+                Helpers.StopTween(Target.Tween)
 
                 Target.Base.BackgroundColor3 = Target.Disabled and Library.Scheme.BackgroundColor
                     or Library.Scheme.MainColor
@@ -4977,10 +4997,10 @@ do
             })
 
             local CheckImage = New("ImageLabel", {
-                Image = CheckIcon.Url,
+                Image = BuiltinIcons.Check.Url,
                 ImageColor3 = "FontColor",
-                ImageRectOffset = CheckIcon.ImageRectOffset,
-                ImageRectSize = CheckIcon.ImageRectSize,
+                ImageRectOffset = BuiltinIcons.Check.ImageRectOffset,
+                ImageRectSize = BuiltinIcons.Check.ImageRectSize,
                 ImageTransparency = 1,
                 Position = UDim2.fromOffset(2, 2),
                 Size = UDim2.new(1, -4, 1, -4),
@@ -5339,7 +5359,7 @@ do
                 Text = Text:gsub("%D", "")
             end
 
-            if not Input.AllowEmpty and Trim(Text) == "" then
+            if not Input.AllowEmpty and Helpers.Trim(Text) == "" then
                 Text = Input.EmptyReset
             end
 
@@ -5577,8 +5597,8 @@ do
             if CustomDisplayText then
                 DisplayLabel.Text = tostring(CustomDisplayText)
             else
-                local DisplayValue = FormatSliderDisplayValue(Slider.Value)
-                local DisplayMax = FormatSliderDisplayValue(Slider.Max)
+                local DisplayValue = Helpers.FormatSliderDisplayValue(Slider.Value)
+                local DisplayMax = Helpers.FormatSliderDisplayValue(Slider.Max)
 
                 if Info.Compact then
                     DisplayLabel.Text =
@@ -5698,7 +5718,7 @@ do
         end
 
         Bar.InputBegan:Connect(function(Input: InputObject)
-            if not IsClickInput(Input) or Slider.Disabled then
+            if not InputUtil.IsClick(Input) or Slider.Disabled then
                 return
             end
 
@@ -5723,7 +5743,7 @@ do
 
             ApplyMouseValue()
 
-            while IsDragInput(Input) do
+            while InputUtil.IsDrag(Input) do
                 ApplyMouseValue()
 
                 task.wait()
@@ -5765,10 +5785,10 @@ do
         local Container = Groupbox.Container
 
         if Info.SpecialType == "Player" then
-            Info.Values = GetPlayers(Info.ExcludeLocalPlayer)
+            Info.Values = Helpers.GetPlayers(Info.ExcludeLocalPlayer)
             Info.AllowNull = true
         elseif Info.SpecialType == "Team" then
-            Info.Values = GetTeams()
+            Info.Values = Helpers.GetTeams()
             Info.AllowNull = true
         end
 
@@ -5849,10 +5869,10 @@ do
 
         local ArrowImage = New("ImageLabel", {
             AnchorPoint = Vector2.new(1, 0.5),
-            Image = ArrowIcon.Url,
+            Image = BuiltinIcons.Arrow.Url,
             ImageColor3 = "FontColor",
-            ImageRectOffset = ArrowIcon.ImageRectOffset,
-            ImageRectSize = ArrowIcon.ImageRectSize,
+            ImageRectOffset = BuiltinIcons.Arrow.ImageRectOffset,
+            ImageRectSize = BuiltinIcons.Arrow.ImageRectSize,
             ImageTransparency = 0.5,
             Position = UDim2.fromScale(1, 0.5),
             Size = UDim2.fromOffset(16, 16),
@@ -7202,10 +7222,10 @@ do
 
         local Arrow = New("ImageLabel", {
             AnchorPoint = Vector2.new(1, 0.5),
-            Image = ArrowDownIcon.Url,
+            Image = BuiltinIcons.ArrowDown.Url,
             ImageColor3 = "FontColor",
-            ImageRectOffset = ArrowDownIcon.ImageRectOffset,
-            ImageRectSize = ArrowDownIcon.ImageRectSize,
+            ImageRectOffset = BuiltinIcons.ArrowDown.ImageRectOffset,
+            ImageRectSize = BuiltinIcons.ArrowDown.ImageRectSize,
             Position = UDim2.new(1, -8, 0, 17),
             Size = UDim2.fromOffset(16, 16),
             Parent = Holder,
@@ -7284,7 +7304,7 @@ do
                 end
 
                 fadeInnerStrokes(true, 0.22)
-                DeferredResize(self)
+                Helpers.DeferredResize(self)
             else
                 Holder.ClipsDescendants = true
                 containerPosTween = TweenService:Create(
@@ -7350,6 +7370,7 @@ do
     BaseGroupbox.__index = Funcs
 end
 
+-- [Notifications & Global Styling]
 function Library:SetFont(FontFace)
     if typeof(FontFace) == "EnumItem" then
         FontFace = Font.fromEnum(FontFace)
@@ -7695,671 +7716,14 @@ function Library:Notify(...)
     return Data
 end
 
-function Library:CreateWindow(WindowInfo)
-    WindowInfo = Library:Validate(WindowInfo, Templates.Window)
-    local ViewportSize: Vector2 = workspace.CurrentCamera.ViewportSize
-    if ViewportSize.X <= 5 or ViewportSize.Y <= 5 then
-        repeat
-            ViewportSize = workspace.CurrentCamera.ViewportSize
-            task.wait()
-        until ViewportSize.X > 5 and ViewportSize.Y > 5
-    end
-
-    local Margin = Library.IsMobile and 10 or 64
-    local MaxX = ViewportSize.X - Margin
-    local MaxY = ViewportSize.Y - Margin
-
-    Library.OriginalMinSize =
-        Vector2.new(math.min(Library.OriginalMinSize.X, MaxX), math.min(Library.OriginalMinSize.Y, MaxY))
-    Library.MinSize = Library.OriginalMinSize
-
-    WindowInfo.Size = UDim2.fromOffset(
-        math.clamp(WindowInfo.Size.X.Offset, Library.MinSize.X, MaxX),
-        math.clamp(WindowInfo.Size.Y.Offset, Library.MinSize.Y, MaxY)
-    )
-    if typeof(WindowInfo.Font) == "EnumItem" then
-        WindowInfo.Font = Font.fromEnum(WindowInfo.Font)
-    end
-    WindowInfo.CornerRadius = math.min(WindowInfo.CornerRadius, 20)
-    
-    -- Aliases
-    if WindowInfo.Compact ~= nil then
-        WindowInfo.SidebarCompacted = WindowInfo.Compact
-    end
-    if WindowInfo.SidebarMinWidth ~= nil then
-        WindowInfo.MinSidebarWidth = WindowInfo.SidebarMinWidth
-    end
-    WindowInfo.MinSidebarWidth = math.max(64, WindowInfo.MinSidebarWidth)
-    WindowInfo.SidebarCompactWidth = math.max(48, WindowInfo.SidebarCompactWidth)
-    WindowInfo.SidebarCollapseThreshold = math.clamp(WindowInfo.SidebarCollapseThreshold, 0.1, 0.9)
-    WindowInfo.CompactWidthActivation = math.max(48, WindowInfo.CompactWidthActivation)
-
-    Library.CornerRadius = WindowInfo.CornerRadius
-    Library:SetNotifySide(WindowInfo.NotifySide)
-    Library.Scheme.Font = WindowInfo.Font
-    local normalizedWindowToggleKeybind = Library:NormalizeToggleKeybind(WindowInfo.ToggleKeybind)
-    if Library.ToggleKeybind == nil then
-        Library.ToggleKeybind = normalizedWindowToggleKeybind
-    end
-
-    local Window
-    local IsDefaultSearchbarSize = WindowInfo.SearchbarSize == UDim2.fromScale(1, 1)
-    local MainFrame
-    local DividerLine
-    local TopBarLine
-    local TitleHolder
-    local WindowTitle
-    local WindowIcon
-    local RightWrapper
-    local SearchBox
-    local CurrentTabInfo
-    local CurrentTabLabel
-    local ResizeButton
-    local Tabs
-    local Container
-    local BackgroundImage
-    local BottomBackground
-    local FooterLabel
-
-    local InitialLeftWidth = math.ceil(WindowInfo.Size.X.Offset * 0.3)
-    local IsCompact = WindowInfo.SidebarCompacted
-    local LastExpandedWidth = InitialLeftWidth
-
-    do
-        if not (Library.KeybindFrame and Library.KeybindFrame.Parent and Library.KeybindContainer and Library.KeybindContainer.Parent) then
-            Library.KeybindFrame, Library.KeybindContainer = Library:AddDraggableMenu("", "rbxassetid://100756641241894")
-            Library.KeybindFrame.AnchorPoint = Vector2.new(0, 0.5)
-            Library.KeybindFrame.Position = UDim2.new(0, 6, 0.5, 0)
-            Library.KeybindFrame.Visible = false
-        end
-
-        MainFrame = New("TextButton", {
-            BackgroundColor3 = function()
-                return Library:GetBetterColor(Library.Scheme.BackgroundColor, -1)
-            end,
-            Name = "Main",
-            Text = "",
-            Position = WindowInfo.Position,
-            Size = WindowInfo.Size,
-            Visible = false,
-            Parent = ScreenGui,
-        })
-        AddCorner(MainFrame, WindowInfo.CornerRadius)
-        AddScale(MainFrame)
-        Library:AddOutline(MainFrame)
-        TopBarLine = Library:MakeLine(MainFrame, {
-            Position = UDim2.fromOffset(InitialLeftWidth + 1, 48),
-            Size = UDim2.new(1, -InitialLeftWidth - 1, 0, 1),
-        })
-
-        DividerLine = New("Frame", {
-            BackgroundColor3 = "OutlineColor",
-            Position = UDim2.fromOffset(InitialLeftWidth, 0),
-            Size = UDim2.new(0, 1, 1, -21),
-            ZIndex = 2,
-            Parent = MainFrame,
-        })
-
-        if WindowInfo.BackgroundImage then
-            BackgroundImage = New("ImageLabel", {
-                Image = WindowInfo.BackgroundImage,
-                Position = UDim2.fromScale(0, 0),
-                Size = UDim2.fromScale(1, 1),
-                ScaleType = Enum.ScaleType.Stretch,
-                ZIndex = 999,
-                BackgroundTransparency = 1,
-                ImageTransparency = 0.75,
-                Parent = MainFrame,
-            })
-
-            AddCorner(BackgroundImage, WindowInfo.CornerRadius)
-        end
-
-        if WindowInfo.Center then
-            MainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
-            MainFrame.Position = UDim2.fromScale(0.5, 0.5)
-        end
-
-        -- Top bar
-        local TopBar = New("Frame", {
-            BackgroundColor3 = "ChromeColor",
-            Size = UDim2.new(1, 0, 0, 48),
-            Parent = MainFrame,
-        })
-        local dragCleanups = {}
-        table.insert(dragCleanups, Library:MakeDraggable(MainFrame, TopBar, false, true))
-
-        -- Title
-        TitleHolder = New("Frame", {
-            BackgroundTransparency = 1,
-            Size = UDim2.new(0, InitialLeftWidth, 1, 0),
-            Parent = TopBar,
-        })
-        New("UIListLayout", {
-            FillDirection = Enum.FillDirection.Horizontal,
-            HorizontalAlignment = Enum.HorizontalAlignment.Center,
-            VerticalAlignment = Enum.VerticalAlignment.Center,
-            Padding = UDim.new(0, 6),
-            Parent = TitleHolder,
-        })
-
-        if WindowInfo.Icon then
-            WindowIcon = New("ImageLabel", {
-                Image = if tonumber(WindowInfo.Icon)
-                    then string.format("rbxassetid://%d", WindowInfo.Icon)
-                    else WindowInfo.Icon,
-                Size = WindowInfo.IconSize,
-                Parent = TitleHolder,
-            })
-        else
-            WindowIcon = New("TextLabel", {
-                BackgroundTransparency = 1,
-                Size = WindowInfo.IconSize,
-                Text = WindowInfo.Title:sub(1, 1),
-                TextScaled = true,
-                Visible = false,
-                Parent = TitleHolder,
-            })
-        end
-
-        local X = Library:GetTextBounds(
-            WindowInfo.Title,
-            Library.Scheme.Font,
-            20,
-            TitleHolder.AbsoluteSize.X - (WindowInfo.Icon and WindowInfo.IconSize.X.Offset + 6 or 0) - 12
-        )
-        WindowTitle = New("TextLabel", {
-            BackgroundTransparency = 1,
-            Size = UDim2.new(0, X, 1, 0),
-            Text = WindowInfo.Title,
-            TextSize = 20,
-            Parent = TitleHolder,
-        })
-
-        -- Actions
-        RightWrapper = New("Frame", {
-            AnchorPoint = Vector2.new(1, 0.5),
-            BackgroundTransparency = 1,
-            Position = UDim2.new(1, -8, 0.5, 0),
-            Size = UDim2.new(1, -InitialLeftWidth - 16 - 1, 1, -16),
-            Parent = TopBar,
-        })
-
-        New("UIListLayout", {
-            FillDirection = Enum.FillDirection.Horizontal,
-            HorizontalAlignment = Enum.HorizontalAlignment.Left,
-            VerticalAlignment = Enum.VerticalAlignment.Center,
-            Padding = UDim.new(0, 8),
-            Parent = RightWrapper,
-        })
-
-        CurrentTabInfo = New("Frame", {
-            Size = UDim2.fromScale(WindowInfo.DisableSearch and 1 or 0.536, 1),
-            Visible = false,
-            BackgroundTransparency = 1,
-            Parent = RightWrapper,
-        })
-
-        New("UIFlexItem", {
-            FlexMode = Enum.UIFlexMode.Grow,
-            Parent = CurrentTabInfo,
-        })
-
-        New("UIListLayout", {
-            FillDirection = Enum.FillDirection.Vertical,
-            HorizontalAlignment = Enum.HorizontalAlignment.Left,
-            VerticalAlignment = Enum.VerticalAlignment.Center,
-            Parent = CurrentTabInfo,
-        })
-
-        New("UIPadding", {
-            PaddingBottom = UDim.new(0, 8),
-            PaddingLeft = UDim.new(0, 8),
-            PaddingRight = UDim.new(0, 8),
-            PaddingTop = UDim.new(0, 8),
-            Parent = CurrentTabInfo,
-        })
-
-        CurrentTabLabel = New("TextLabel", {
-            BackgroundTransparency = 1,
-            Size = UDim2.fromScale(1, 0),
-            AutomaticSize = Enum.AutomaticSize.Y,
-            Text = "",
-            TextSize = 18,
-            TextXAlignment = Enum.TextXAlignment.Left,
-            Parent = CurrentTabInfo,
-        })
-
-        SearchBox = New("TextBox", {
-            BackgroundColor3 = "MainColor",
-            PlaceholderText = "Search",
-            Size = WindowInfo.SearchbarSize,
-            TextScaled = true,
-            Visible = not (WindowInfo.DisableSearch or false),
-            Parent = RightWrapper,
-        })
-        New("UIFlexItem", {
-            FlexMode = Enum.UIFlexMode.Shrink,
-            Parent = SearchBox,
-        })
-        AddCorner(SearchBox, WindowInfo.CornerRadius)
-        New("UIPadding", {
-            PaddingBottom = UDim.new(0, 8),
-            PaddingLeft = UDim.new(0, 8),
-            PaddingRight = UDim.new(0, 8),
-            PaddingTop = UDim.new(0, 8),
-            Parent = SearchBox,
-        })
-        Library:AddOutline(SearchBox)
-
-        local SearchIcon = BuildAssetIcon(76330464544459)
-        New("ImageLabel", {
-            Image = SearchIcon.Url,
-            ImageColor3 = "FontColor",
-            ImageRectOffset = SearchIcon.ImageRectOffset,
-            ImageRectSize = SearchIcon.ImageRectSize,
-            ImageTransparency = 0.5,
-            Size = UDim2.fromScale(1, 1),
-            SizeConstraint = Enum.SizeConstraint.RelativeYY,
-            Parent = SearchBox,
-        })
-
-        -- Bottom bar
-        BottomBackground = New("Frame", {
-            AnchorPoint = Vector2.new(0, 1),
-            BackgroundColor3 = "ChromeColor",
-            Position = UDim2.fromScale(0, 1),
-            Size = UDim2.new(1, 0, 0, 22 + WindowInfo.CornerRadius),
-            Parent = MainFrame
-        })
-        local BottomBar = New("Frame", {
-            AnchorPoint = Vector2.new(0, 1),
-            BackgroundTransparency = 1,
-            Position = UDim2.fromScale(0, 1),
-            Size = UDim2.new(1, 0, 0, 22),
-            Parent = MainFrame,
-        })
-        Library:MakeLine(MainFrame, {
-            AnchorPoint = Vector2.new(0, 1),
-            Position = UDim2.new(0, 0, 1, -21),
-            Size = UDim2.new(1, 0, 0, 1),
-            ZIndex = 2,
-        })
-        AddCorner(BottomBackground, WindowInfo.CornerRadius)
-
-        -- Footer
-        FooterLabel = New("TextLabel", {
-            BackgroundTransparency = 1,
-            Size = UDim2.fromScale(1, 1),
-            Text = WindowInfo.Footer,
-            TextSize = 14,
-            TextTransparency = 0.5,
-            Parent = BottomBar,
-        })
-
-        -- Resize
-        if WindowInfo.Resizable then
-            ResizeButton = New("TextButton", {
-                AnchorPoint = Vector2.new(1, 0),
-                BackgroundTransparency = 1,
-                Position = UDim2.new(1, -WindowInfo.CornerRadius / 4, 0, 0),
-                Size = UDim2.fromScale(1, 1),
-                SizeConstraint = Enum.SizeConstraint.RelativeYY,
-                Text = "",
-                Parent = BottomBar,
-            })
-
-            table.insert(dragCleanups, Library:MakeResizable(MainFrame, ResizeButton, function()
-                if Window then
-                    Window:ForEachTab(function(_, Tab)
-                        Tab:Resize(true)
-                    end)
-                end
-            end))
-        end
-
-        New("ImageLabel", {
-            Image = ResizeIcon.Url,
-            ImageColor3 = "FontColor",
-            ImageRectOffset = ResizeIcon.ImageRectOffset,
-            ImageRectSize = ResizeIcon.ImageRectSize,
-            ImageTransparency = 0.5,
-            Position = UDim2.fromOffset(2, 2),
-            Size = UDim2.new(1, -4, 1, -4),
-            Parent = ResizeButton,
-        })
-
-        -- Tabs
-        Tabs = New("ScrollingFrame", {
-            AutomaticCanvasSize = Enum.AutomaticSize.Y,
-            BackgroundColor3 = "ChromeColor",
-            CanvasSize = UDim2.fromScale(0, 0),
-            Position = UDim2.fromOffset(0, 49),
-            ScrollBarThickness = 0,
-            Size = UDim2.new(0, InitialLeftWidth, 1, -70),
-            Parent = MainFrame,
-        })
-        New("UIListLayout", {
-            Parent = Tabs,
-        })
-
-        -- Container
-        Container = New("Frame", {
-            AnchorPoint = Vector2.new(1, 0),
-            BackgroundColor3 = function()
-                return Library:GetBetterColor(Library.Scheme.BackgroundColor, 1)
-            end,
-            Name = "Container",
-            Position = UDim2.new(1, 0, 0, 49),
-            Size = UDim2.new(1, -InitialLeftWidth - 1, 1, -70),
-            Parent = MainFrame,
-        })
-        New("UIPadding", {
-            PaddingBottom = UDim.new(0, 0),
-            PaddingLeft = UDim.new(0, 6),
-            PaddingRight = UDim.new(0, 6),
-            PaddingTop = UDim.new(0, 0),
-            Parent = Container,
-        })
-    end
-
-    -- Window
-    Window = {
-        ActiveTab = nil,
-        ActiveDialog = nil,
-        Dialogues = {},
-        GlobalSearch = WindowInfo.GlobalSearch,
-        Title = WindowInfo.Title,
-        ToggleKeybind = normalizedWindowToggleKeybind,
-        ToggleKeybindConfigured = WindowInfo.ToggleKeybind ~= nil,
-        Registries = {
-            Labels = {},
-            Buttons = {},
-            Toggles = {},
-            Options = {},
-        },
-        LastSearchTab = nil,
-        Searching = false,
-        SearchText = "",
-        TabButtons = {},
-        Tabs = {},
-        Visible = false,
-        Destroyed = false,
-    }
-
-    function Window:GetRegistry(Name)
-        if type(Name) ~= "string" then
-            return nil
-        end
-
-        return Window.Registries[Name]
-    end
-
-    function Window:GetToggleKeybind()
-        return Window.ToggleKeybindConfigured and Window.ToggleKeybind or nil
-    end
-
-    function Window:ForEachRegistryEntry(Name, Callback)
-        local registry = Window:GetRegistry(Name)
-        if type(registry) ~= "table" or typeof(Callback) ~= "function" then
-            return
-        end
-
-        for key, value in registry do
-            Callback(key, value)
-        end
-    end
-
-    function Window:ForEachOption(Callback)
-        Window:ForEachRegistryEntry("Options", Callback)
-    end
-
-    function Window:ForEachTab(Callback)
-        if typeof(Callback) ~= "function" then
-            return
-        end
-
-        for key, value in Window.Tabs do
-            Callback(key, value)
-        end
-    end
-
-    function Window:ClearRegistries()
-        for _, registry in Window.Registries do
-            table.clear(registry)
-        end
-    end
-
-    function Window:UpdateSearch(SearchText)
-        UpdateWindowSearchState(Window, SearchText)
-    end
-
-    -- Window keybind
-    function Window:SetToggleKeybind(Binding)
-        Window.ToggleKeybind = Library:NormalizeToggleKeybind(Binding)
-        Window.ToggleKeybindConfigured = true
-
-        if Library.ToggleKeybind == nil then
-            Library.ToggleKeybind = Window.ToggleKeybind
-        end
-
-        Library:DebugLog("ToggleKeybind", "Window toggle keybind updated to %s", tostring(Window.ToggleKeybind))
-    end
-
-    function Window:SetActive()
-        if Window.Destroyed then
-            return
-        end
-
-        Library.ActiveWindow = Window
-        Library.ActiveDialog = Window.ActiveDialog
-        if Window.ActiveTab then
-            Library.ActiveTab = Window.ActiveTab
-        end
-        Library.Searching = Window.Searching
-        Library.SearchText = Window.SearchText
-    end
-
-    function Window:ChangeTitle(title)
-        assert(typeof(title) == "string", "Expected string for title got: " .. typeof(title))
-
-        WindowTitle.Text = title
-        WindowInfo.Title = title
-    end
-
-    if WindowInfo.BackgroundImage then
-        function Window:SetBackgroundImage(Image: string)
-            assert(typeof(Image) == "string", "Expected string for Image got: " .. typeof(Image))
-    
-            BackgroundImage.Image = Image
-            WindowInfo.BackgroundImage = Image
-        end
-    end
-
-    function Window:SetFooter(footer: string)
-        assert(typeof(footer) == "string", "Expected string for footer got: " .. typeof(footer))
-
-        FooterLabel.Text = footer
-        WindowInfo.Footer = footer
-    end
-
-    local WindowToggleButton
-
-    function Window:Destroy()
-        if Window.Destroyed then
-            return
-        end
-
-        Window:Hide()
-        Window.Destroyed = true
-
-        for _, cleanup in dragCleanups do
-            cleanup()
-        end
-        table.clear(dragCleanups)
-
-        if WindowToggleButton and WindowToggleButton.Button and WindowToggleButton.Button.Parent then
-            WindowToggleButton.Button:Destroy()
-        end
-        WindowToggleButton = nil
-
-        for _, Dialog in Window.Dialogues do
-            if type(Dialog) == "table" and type(Dialog.Destroy) == "function" and not Dialog.Destroyed then
-                Dialog:Destroy()
-            end
-        end
-
-        local tabsToDestroy = {}
-        Window:ForEachTab(function(_, Tab)
-            if type(Tab) == "table" then
-                table.insert(tabsToDestroy, Tab)
-            end
-        end)
-        for _, Tab in tabsToDestroy do
-            if type(Tab.Destroy) == "function" and not Tab.Destroyed then
-                Tab:Destroy()
-            end
-        end
-
-        Library:RemoveArrayItem(Library.Windows, Window)
-        Window:ClearRegistries()
-        table.clear(Window.Dialogues)
-
-        if MainFrame and MainFrame.Parent then
-            MainFrame:Destroy()
-        end
-
-        if Library.ActiveWindow == Window then
-            Library.ActiveWindow = nil
-        end
-        if Library.ActiveTab and Library.ActiveTab.Window == Window then
-            Library.ActiveTab = nil
-        end
-        if Library.ActiveDialog and Library.ActiveDialog.Window == Window then
-            Library.ActiveDialog = nil
-        end
-        Window.ActiveDialog = nil
-
-        for index = #Library.Windows, 1, -1 do
-            local Candidate = Library.Windows[index]
-            if type(Candidate) == "table" and not Candidate.Destroyed then
-                if Candidate.Visible then
-                    Candidate:SetActive()
-                    break
-                end
-            end
-        end
-
-        Library.Toggled = Library:IsAnyWindowVisible()
-        if not Library.Toggled then
-            TooltipLabel.Visible = false
-            Library:CloseTransientElements()
-        end
-    end
-
-    table.insert(Library.Windows, Window)
-    Window:SetActive()
-
-    function Window:SetCornerRadius(Radius: number)
-        assert(typeof(Radius) == "number", "Expected number for Radius got: " .. typeof(Radius))
-        Radius = math.min(Radius, 20)
-
-        for UICorner in Library.Corners do
-            if UICorner.CornerRadius.Offset == Library.CornerRadius / 2 then
-                UICorner.CornerRadius = UDim.new(0, Radius / 2)
-            else
-                UICorner.CornerRadius = UDim.new(0, Radius)
-            end
-        end
-
-        Library.CornerRadius = Radius
-        WindowInfo.CornerRadius = Radius
-
-        ResizeButton.Position = UDim2.new(1, -Radius / 4, 0, 0)
-        BottomBackground.Size = UDim2.new(1, 0, 0, 20 + Radius)
-
-        Window:ForEachTab(function(_, Tab)
-            if Tab.IsKeyTab then
-                return
-            end
-
-            for _, Tabbox in Tab.Tabboxes do
-                Tabbox:UpdateCorners()
-            end
-        end)
-    end
-
-    local function ApplyCompact()
-        IsCompact = Window:GetSidebarWidth() == WindowInfo.SidebarCompactWidth
-        if WindowInfo.DisableCompactingSnap then
-            IsCompact = Window:GetSidebarWidth() <= WindowInfo.CompactWidthActivation
-        end
-
-        WindowTitle.Visible = not IsCompact
-        if not WindowInfo.Icon then
-            WindowIcon.Visible = IsCompact
-        end
-
-        for _, Button in Window.TabButtons do
-            if not Button.Icon then
-                continue
-            end
-
-            Button.Label.Visible = not IsCompact
-            Button.Padding.PaddingBottom = UDim.new(0, IsCompact and 6 or 11)
-            Button.Padding.PaddingLeft = UDim.new(0, IsCompact and 6 or 12)
-            Button.Padding.PaddingRight = UDim.new(0, IsCompact and 6 or 12)
-            Button.Padding.PaddingTop = UDim.new(0, IsCompact and 6 or 11)
-            Button.Icon.SizeConstraint = IsCompact and Enum.SizeConstraint.RelativeXY or Enum.SizeConstraint.RelativeYY
-        end
-    end
-
-    function Window:IsSidebarCompacted()
-        return IsCompact
-    end
-
-    function Window:SetCompact(State)
-        Window:SetSidebarWidth(State and WindowInfo.SidebarCompactWidth or LastExpandedWidth)
-    end
-
-    function Window:GetSidebarWidth()
-        return Tabs.Size.X.Offset
-    end
-
-    function Window:SetSidebarWidth(Width)
-        Width = math.clamp(Width, 48, MainFrame.Size.X.Offset - WindowInfo.MinContainerWidth - 1)
-
-        DividerLine.Position = UDim2.fromOffset(Width, 0)
-        TopBarLine.Position = UDim2.fromOffset(Width + 1, 48)
-        TopBarLine.Size = UDim2.new(1, -Width - 1, 0, 1)
-
-        TitleHolder.Size = UDim2.new(0, Width, 1, 0)
-        RightWrapper.Size = UDim2.new(1, -Width - 16 - 1, 1, -16)
-        Tabs.Size = UDim2.new(0, Width, 1, -70)
-        Container.Size = UDim2.new(1, -Width - 1, 1, -70)
-
-        if WindowInfo.EnableCompacting then
-            ApplyCompact()
-        end
-        if not IsCompact then
-            LastExpandedWidth = Width
-        end
-    end
-
-    function Window:ShowTabInfo(Name)
-        CurrentTabLabel.Text = Name
-
-        if IsDefaultSearchbarSize then
-            SearchBox.Size = UDim2.fromScale(0.464, 1)
-        end
-        CurrentTabInfo.Visible = true
-    end
-    function Window:HideTabInfo()
-        CurrentTabInfo.Visible = false
-        if IsDefaultSearchbarSize then
-            SearchBox.Size = UDim2.fromScale(1, 1)
-        end
-    end
+-- [Window Builders & CreateWindow]
+local WindowBuilders = {}
+
+function WindowBuilders.AttachTabBuilders(Window, Refs)
+    local WindowInfo = Refs.WindowInfo
+    local Tabs = Refs.Tabs
+    local DividerLine = Refs.DividerLine
+    local Container = Refs.Container
 
     local function ParseTabArgs(DefaultName, ...)
         if select("#", ...) == 1 and typeof(...) == "table" then
@@ -8371,6 +7735,7 @@ function Library:CreateWindow(WindowInfo)
     end
 
     local function CreateSidebarTabButton(Name, Icon, UseFitScale)
+        local IsCompact = Window:IsSidebarCompacted()
         local TabRow = New("Frame", {
             BackgroundTransparency = 1,
             Size = UDim2.new(1, 0, 0, 40),
@@ -8585,7 +7950,7 @@ function Library:CreateWindow(WindowInfo)
 
             if not Tab.IsKeyTab then
                 Tab:Resize()
-                DeferredResize(Tab)
+                Helpers.DeferredResize(Tab)
             end
         end
 
@@ -8991,7 +8356,7 @@ function Library:CreateWindow(WindowInfo)
                 Groupbox.Visible = Visible
                 Groupbox.BoxHolder.Visible = Visible
                 Groupbox:Resize(true)
-                DeferredResize(Groupbox, true)
+                Helpers.DeferredResize(Groupbox, true)
             end
 
             function Groupbox:Destroy()
@@ -9231,7 +8596,7 @@ function Library:CreateWindow(WindowInfo)
                     Tabbox.ActiveTab = Tab
                     Container.Visible = true
                     -- Wait layout
-                    DeferredDoubleResize(Tabbox, Tab)
+                    SearchUtil.DeferredDoubleResize(Tabbox, Tab)
                 end
 
                 function Tab:Hide()
@@ -9345,7 +8710,7 @@ function Library:CreateWindow(WindowInfo)
                 Tabbox.BoxHolder.Visible = Visible
                 if Tabbox.ActiveTab then
                     Tabbox.ActiveTab:Resize()
-                    DeferredResize(Tabbox.ActiveTab)
+                    Helpers.DeferredResize(Tabbox.ActiveTab)
                 end
             end
 
@@ -9547,7 +8912,7 @@ function Library:CreateWindow(WindowInfo)
     function Window:AddKeyTab(...)
         local Name, Icon = ParseTabArgs("Tab", ...)
         Icon = Icon or "rbxassetid://113969619760808"
-        Icon = if Icon == "key" then KeyIcon else Library:GetCustomIcon(Icon)
+        Icon = if Icon == "key" then BuiltinIcons.Key else Library:GetCustomIcon(Icon)
 
         local TabRow, TabButton, TabIndicator, TabLabel, TabIcon, TabButtonData =
             CreateSidebarTabButton(Name, Icon, false)
@@ -9620,7 +8985,7 @@ function Library:CreateWindow(WindowInfo)
             AddCorner(Button, Library.CornerRadius / 2)
 
             Button.InputBegan:Connect(function(Input)
-                if not IsClickInput(Input) then
+                if not InputUtil.IsClick(Input) then
                     return
                 end
 
@@ -9643,6 +9008,11 @@ function Library:CreateWindow(WindowInfo)
 
         return Tab
     end
+end
+
+function WindowBuilders.AttachDialogBuilder(Window, Refs)
+    local WindowInfo = Refs.WindowInfo
+    local MainFrame = Refs.MainFrame
 
     function Window:AddDialog(Idx, Info)
         Info = Library:Validate(Info, Templates.Dialog)
@@ -10239,6 +9609,684 @@ function Library:CreateWindow(WindowInfo)
         end
         return Dialog
     end
+end
+
+function Library:CreateWindow(WindowInfo)
+    WindowInfo = Library:Validate(WindowInfo, Templates.Window)
+    local ViewportSize: Vector2 = workspace.CurrentCamera.ViewportSize
+    if ViewportSize.X <= 5 or ViewportSize.Y <= 5 then
+        repeat
+            ViewportSize = workspace.CurrentCamera.ViewportSize
+            task.wait()
+        until ViewportSize.X > 5 and ViewportSize.Y > 5
+    end
+
+    local Margin = Library.IsMobile and 10 or 64
+    local MaxX = ViewportSize.X - Margin
+    local MaxY = ViewportSize.Y - Margin
+
+    Library.OriginalMinSize =
+        Vector2.new(math.min(Library.OriginalMinSize.X, MaxX), math.min(Library.OriginalMinSize.Y, MaxY))
+    Library.MinSize = Library.OriginalMinSize
+
+    WindowInfo.Size = UDim2.fromOffset(
+        math.clamp(WindowInfo.Size.X.Offset, Library.MinSize.X, MaxX),
+        math.clamp(WindowInfo.Size.Y.Offset, Library.MinSize.Y, MaxY)
+    )
+    if typeof(WindowInfo.Font) == "EnumItem" then
+        WindowInfo.Font = Font.fromEnum(WindowInfo.Font)
+    end
+    WindowInfo.CornerRadius = math.min(WindowInfo.CornerRadius, 20)
+    
+    -- Aliases
+    if WindowInfo.Compact ~= nil then
+        WindowInfo.SidebarCompacted = WindowInfo.Compact
+    end
+    if WindowInfo.SidebarMinWidth ~= nil then
+        WindowInfo.MinSidebarWidth = WindowInfo.SidebarMinWidth
+    end
+    WindowInfo.MinSidebarWidth = math.max(64, WindowInfo.MinSidebarWidth)
+    WindowInfo.SidebarCompactWidth = math.max(48, WindowInfo.SidebarCompactWidth)
+    WindowInfo.SidebarCollapseThreshold = math.clamp(WindowInfo.SidebarCollapseThreshold, 0.1, 0.9)
+    WindowInfo.CompactWidthActivation = math.max(48, WindowInfo.CompactWidthActivation)
+
+    Library.CornerRadius = WindowInfo.CornerRadius
+    Library:SetNotifySide(WindowInfo.NotifySide)
+    Library.Scheme.Font = WindowInfo.Font
+    local normalizedWindowToggleKeybind = Library:NormalizeToggleKeybind(WindowInfo.ToggleKeybind)
+    if Library.ToggleKeybind == nil then
+        Library.ToggleKeybind = normalizedWindowToggleKeybind
+    end
+
+    local Window
+    local IsDefaultSearchbarSize = WindowInfo.SearchbarSize == UDim2.fromScale(1, 1)
+    local MainFrame
+    local DividerLine
+    local TopBarLine
+    local TitleHolder
+    local WindowTitle
+    local WindowIcon
+    local RightWrapper
+    local SearchBox
+    local CurrentTabInfo
+    local CurrentTabLabel
+    local ResizeButton
+    local Tabs
+    local Container
+    local BackgroundImage
+    local BottomBackground
+    local FooterLabel
+
+    local InitialLeftWidth = math.ceil(WindowInfo.Size.X.Offset * 0.3)
+    local IsCompact = WindowInfo.SidebarCompacted
+    local LastExpandedWidth = InitialLeftWidth
+
+    do
+        if not (Library.KeybindFrame and Library.KeybindFrame.Parent and Library.KeybindContainer and Library.KeybindContainer.Parent) then
+            Library.KeybindFrame, Library.KeybindContainer = Library:AddDraggableMenu("", "rbxassetid://100756641241894")
+            Library.KeybindFrame.AnchorPoint = Vector2.new(0, 0.5)
+            Library.KeybindFrame.Position = UDim2.new(0, 6, 0.5, 0)
+            Library.KeybindFrame.Visible = false
+        end
+
+        MainFrame = New("TextButton", {
+            BackgroundColor3 = function()
+                return Library:GetBetterColor(Library.Scheme.BackgroundColor, -1)
+            end,
+            Name = "Main",
+            Text = "",
+            Position = WindowInfo.Position,
+            Size = WindowInfo.Size,
+            Visible = false,
+            Parent = ScreenGui,
+        })
+        AddCorner(MainFrame, WindowInfo.CornerRadius)
+        AddScale(MainFrame)
+        Library:AddOutline(MainFrame)
+        TopBarLine = Library:MakeLine(MainFrame, {
+            Position = UDim2.fromOffset(InitialLeftWidth + 1, 48),
+            Size = UDim2.new(1, -InitialLeftWidth - 1, 0, 1),
+        })
+
+        DividerLine = New("Frame", {
+            BackgroundColor3 = "OutlineColor",
+            Position = UDim2.fromOffset(InitialLeftWidth, 0),
+            Size = UDim2.new(0, 1, 1, -21),
+            ZIndex = 2,
+            Parent = MainFrame,
+        })
+
+        if WindowInfo.BackgroundImage then
+            BackgroundImage = New("ImageLabel", {
+                Image = WindowInfo.BackgroundImage,
+                Position = UDim2.fromScale(0, 0),
+                Size = UDim2.fromScale(1, 1),
+                ScaleType = Enum.ScaleType.Stretch,
+                ZIndex = 999,
+                BackgroundTransparency = 1,
+                ImageTransparency = 0.75,
+                Parent = MainFrame,
+            })
+
+            AddCorner(BackgroundImage, WindowInfo.CornerRadius)
+        end
+
+        if WindowInfo.Center then
+            MainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+            MainFrame.Position = UDim2.fromScale(0.5, 0.5)
+        end
+
+        -- Top bar
+        local TopBar = New("Frame", {
+            BackgroundColor3 = "ChromeColor",
+            Size = UDim2.new(1, 0, 0, 48),
+            Parent = MainFrame,
+        })
+        local dragCleanups = {}
+        table.insert(dragCleanups, Library:MakeDraggable(MainFrame, TopBar, false, true))
+
+        -- Title
+        TitleHolder = New("Frame", {
+            BackgroundTransparency = 1,
+            Size = UDim2.new(0, InitialLeftWidth, 1, 0),
+            Parent = TopBar,
+        })
+        New("UIListLayout", {
+            FillDirection = Enum.FillDirection.Horizontal,
+            HorizontalAlignment = Enum.HorizontalAlignment.Center,
+            VerticalAlignment = Enum.VerticalAlignment.Center,
+            Padding = UDim.new(0, 6),
+            Parent = TitleHolder,
+        })
+
+        if WindowInfo.Icon then
+            WindowIcon = New("ImageLabel", {
+                Image = if tonumber(WindowInfo.Icon)
+                    then string.format("rbxassetid://%d", WindowInfo.Icon)
+                    else WindowInfo.Icon,
+                Size = WindowInfo.IconSize,
+                Parent = TitleHolder,
+            })
+        else
+            WindowIcon = New("TextLabel", {
+                BackgroundTransparency = 1,
+                Size = WindowInfo.IconSize,
+                Text = WindowInfo.Title:sub(1, 1),
+                TextScaled = true,
+                Visible = false,
+                Parent = TitleHolder,
+            })
+        end
+
+        local X = Library:GetTextBounds(
+            WindowInfo.Title,
+            Library.Scheme.Font,
+            20,
+            TitleHolder.AbsoluteSize.X - (WindowInfo.Icon and WindowInfo.IconSize.X.Offset + 6 or 0) - 12
+        )
+        WindowTitle = New("TextLabel", {
+            BackgroundTransparency = 1,
+            Size = UDim2.new(0, X, 1, 0),
+            Text = WindowInfo.Title,
+            TextSize = 20,
+            Parent = TitleHolder,
+        })
+
+        -- Actions
+        RightWrapper = New("Frame", {
+            AnchorPoint = Vector2.new(1, 0.5),
+            BackgroundTransparency = 1,
+            Position = UDim2.new(1, -8, 0.5, 0),
+            Size = UDim2.new(1, -InitialLeftWidth - 16 - 1, 1, -16),
+            Parent = TopBar,
+        })
+
+        New("UIListLayout", {
+            FillDirection = Enum.FillDirection.Horizontal,
+            HorizontalAlignment = Enum.HorizontalAlignment.Left,
+            VerticalAlignment = Enum.VerticalAlignment.Center,
+            Padding = UDim.new(0, 8),
+            Parent = RightWrapper,
+        })
+
+        CurrentTabInfo = New("Frame", {
+            Size = UDim2.fromScale(WindowInfo.DisableSearch and 1 or 0.536, 1),
+            Visible = false,
+            BackgroundTransparency = 1,
+            Parent = RightWrapper,
+        })
+
+        New("UIFlexItem", {
+            FlexMode = Enum.UIFlexMode.Grow,
+            Parent = CurrentTabInfo,
+        })
+
+        New("UIListLayout", {
+            FillDirection = Enum.FillDirection.Vertical,
+            HorizontalAlignment = Enum.HorizontalAlignment.Left,
+            VerticalAlignment = Enum.VerticalAlignment.Center,
+            Parent = CurrentTabInfo,
+        })
+
+        New("UIPadding", {
+            PaddingBottom = UDim.new(0, 8),
+            PaddingLeft = UDim.new(0, 8),
+            PaddingRight = UDim.new(0, 8),
+            PaddingTop = UDim.new(0, 8),
+            Parent = CurrentTabInfo,
+        })
+
+        CurrentTabLabel = New("TextLabel", {
+            BackgroundTransparency = 1,
+            Size = UDim2.fromScale(1, 0),
+            AutomaticSize = Enum.AutomaticSize.Y,
+            Text = "",
+            TextSize = 18,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            Parent = CurrentTabInfo,
+        })
+
+        SearchBox = New("TextBox", {
+            BackgroundColor3 = "MainColor",
+            PlaceholderText = "Search",
+            Size = WindowInfo.SearchbarSize,
+            TextScaled = true,
+            Visible = not (WindowInfo.DisableSearch or false),
+            Parent = RightWrapper,
+        })
+        New("UIFlexItem", {
+            FlexMode = Enum.UIFlexMode.Shrink,
+            Parent = SearchBox,
+        })
+        AddCorner(SearchBox, WindowInfo.CornerRadius)
+        New("UIPadding", {
+            PaddingBottom = UDim.new(0, 8),
+            PaddingLeft = UDim.new(0, 8),
+            PaddingRight = UDim.new(0, 8),
+            PaddingTop = UDim.new(0, 8),
+            Parent = SearchBox,
+        })
+        Library:AddOutline(SearchBox)
+
+        local SearchIcon = Helpers.BuildAssetIcon(76330464544459)
+        New("ImageLabel", {
+            Image = SearchIcon.Url,
+            ImageColor3 = "FontColor",
+            ImageRectOffset = SearchIcon.ImageRectOffset,
+            ImageRectSize = SearchIcon.ImageRectSize,
+            ImageTransparency = 0.5,
+            Size = UDim2.fromScale(1, 1),
+            SizeConstraint = Enum.SizeConstraint.RelativeYY,
+            Parent = SearchBox,
+        })
+
+        -- Bottom bar
+        BottomBackground = New("Frame", {
+            AnchorPoint = Vector2.new(0, 1),
+            BackgroundColor3 = "ChromeColor",
+            Position = UDim2.fromScale(0, 1),
+            Size = UDim2.new(1, 0, 0, 22 + WindowInfo.CornerRadius),
+            Parent = MainFrame
+        })
+        local BottomBar = New("Frame", {
+            AnchorPoint = Vector2.new(0, 1),
+            BackgroundTransparency = 1,
+            Position = UDim2.fromScale(0, 1),
+            Size = UDim2.new(1, 0, 0, 22),
+            Parent = MainFrame,
+        })
+        Library:MakeLine(MainFrame, {
+            AnchorPoint = Vector2.new(0, 1),
+            Position = UDim2.new(0, 0, 1, -21),
+            Size = UDim2.new(1, 0, 0, 1),
+            ZIndex = 2,
+        })
+        AddCorner(BottomBackground, WindowInfo.CornerRadius)
+
+        -- Footer
+        FooterLabel = New("TextLabel", {
+            BackgroundTransparency = 1,
+            Size = UDim2.fromScale(1, 1),
+            Text = WindowInfo.Footer,
+            TextSize = 14,
+            TextTransparency = 0.5,
+            Parent = BottomBar,
+        })
+
+        -- Resize
+        if WindowInfo.Resizable then
+            ResizeButton = New("TextButton", {
+                AnchorPoint = Vector2.new(1, 0),
+                BackgroundTransparency = 1,
+                Position = UDim2.new(1, -WindowInfo.CornerRadius / 4, 0, 0),
+                Size = UDim2.fromScale(1, 1),
+                SizeConstraint = Enum.SizeConstraint.RelativeYY,
+                Text = "",
+                Parent = BottomBar,
+            })
+
+            table.insert(dragCleanups, Library:MakeResizable(MainFrame, ResizeButton, function()
+                if Window then
+                    Window:ForEachTab(function(_, Tab)
+                        Tab:Resize(true)
+                    end)
+                end
+            end))
+        end
+
+        New("ImageLabel", {
+            Image = BuiltinIcons.Resize.Url,
+            ImageColor3 = "FontColor",
+            ImageRectOffset = BuiltinIcons.Resize.ImageRectOffset,
+            ImageRectSize = BuiltinIcons.Resize.ImageRectSize,
+            ImageTransparency = 0.5,
+            Position = UDim2.fromOffset(2, 2),
+            Size = UDim2.new(1, -4, 1, -4),
+            Parent = ResizeButton,
+        })
+
+        -- Tabs
+        Tabs = New("ScrollingFrame", {
+            AutomaticCanvasSize = Enum.AutomaticSize.Y,
+            BackgroundColor3 = "ChromeColor",
+            CanvasSize = UDim2.fromScale(0, 0),
+            Position = UDim2.fromOffset(0, 49),
+            ScrollBarThickness = 0,
+            Size = UDim2.new(0, InitialLeftWidth, 1, -70),
+            Parent = MainFrame,
+        })
+        New("UIListLayout", {
+            Parent = Tabs,
+        })
+
+        -- Container
+        Container = New("Frame", {
+            AnchorPoint = Vector2.new(1, 0),
+            BackgroundColor3 = function()
+                return Library:GetBetterColor(Library.Scheme.BackgroundColor, 1)
+            end,
+            Name = "Container",
+            Position = UDim2.new(1, 0, 0, 49),
+            Size = UDim2.new(1, -InitialLeftWidth - 1, 1, -70),
+            Parent = MainFrame,
+        })
+        New("UIPadding", {
+            PaddingBottom = UDim.new(0, 0),
+            PaddingLeft = UDim.new(0, 6),
+            PaddingRight = UDim.new(0, 6),
+            PaddingTop = UDim.new(0, 0),
+            Parent = Container,
+        })
+    end
+
+    -- Window
+    Window = {
+        ActiveTab = nil,
+        ActiveDialog = nil,
+        Dialogues = {},
+        GlobalSearch = WindowInfo.GlobalSearch,
+        Title = WindowInfo.Title,
+        ToggleKeybind = normalizedWindowToggleKeybind,
+        ToggleKeybindConfigured = WindowInfo.ToggleKeybind ~= nil,
+        Registries = {
+            Labels = {},
+            Buttons = {},
+            Toggles = {},
+            Options = {},
+        },
+        LastSearchTab = nil,
+        Searching = false,
+        SearchText = "",
+        TabButtons = {},
+        Tabs = {},
+        Visible = false,
+        Destroyed = false,
+    }
+
+    function Window:GetRegistry(Name)
+        if type(Name) ~= "string" then
+            return nil
+        end
+
+        return Window.Registries[Name]
+    end
+
+    function Window:GetToggleKeybind()
+        return Window.ToggleKeybindConfigured and Window.ToggleKeybind or nil
+    end
+
+    function Window:ForEachRegistryEntry(Name, Callback)
+        local registry = Window:GetRegistry(Name)
+        if type(registry) ~= "table" or typeof(Callback) ~= "function" then
+            return
+        end
+
+        for key, value in registry do
+            Callback(key, value)
+        end
+    end
+
+    function Window:ForEachOption(Callback)
+        Window:ForEachRegistryEntry("Options", Callback)
+    end
+
+    function Window:ForEachTab(Callback)
+        if typeof(Callback) ~= "function" then
+            return
+        end
+
+        for key, value in Window.Tabs do
+            Callback(key, value)
+        end
+    end
+
+    function Window:ClearRegistries()
+        for _, registry in Window.Registries do
+            table.clear(registry)
+        end
+    end
+
+    function Window:UpdateSearch(SearchText)
+        SearchUtil.UpdateWindowSearchState(Window, SearchText)
+    end
+
+    -- Window keybind
+    function Window:SetToggleKeybind(Binding)
+        Window.ToggleKeybind = Library:NormalizeToggleKeybind(Binding)
+        Window.ToggleKeybindConfigured = true
+
+        if Library.ToggleKeybind == nil then
+            Library.ToggleKeybind = Window.ToggleKeybind
+        end
+
+        Library:DebugLog("ToggleKeybind", "Window toggle keybind updated to %s", tostring(Window.ToggleKeybind))
+    end
+
+    function Window:SetActive()
+        if Window.Destroyed then
+            return
+        end
+
+        Library.ActiveWindow = Window
+        Library.ActiveDialog = Window.ActiveDialog
+        if Window.ActiveTab then
+            Library.ActiveTab = Window.ActiveTab
+        end
+        Library.Searching = Window.Searching
+        Library.SearchText = Window.SearchText
+    end
+
+    function Window:ChangeTitle(title)
+        assert(typeof(title) == "string", "Expected string for title got: " .. typeof(title))
+
+        WindowTitle.Text = title
+        WindowInfo.Title = title
+    end
+
+    if WindowInfo.BackgroundImage then
+        function Window:SetBackgroundImage(Image: string)
+            assert(typeof(Image) == "string", "Expected string for Image got: " .. typeof(Image))
+    
+            BackgroundImage.Image = Image
+            WindowInfo.BackgroundImage = Image
+        end
+    end
+
+    function Window:SetFooter(footer: string)
+        assert(typeof(footer) == "string", "Expected string for footer got: " .. typeof(footer))
+
+        FooterLabel.Text = footer
+        WindowInfo.Footer = footer
+    end
+
+    local WindowToggleButton
+
+    function Window:Destroy()
+        if Window.Destroyed then
+            return
+        end
+
+        Window:Hide()
+        Window.Destroyed = true
+
+        for _, cleanup in dragCleanups do
+            cleanup()
+        end
+        table.clear(dragCleanups)
+
+        if WindowToggleButton and WindowToggleButton.Button and WindowToggleButton.Button.Parent then
+            WindowToggleButton.Button:Destroy()
+        end
+        WindowToggleButton = nil
+
+        for _, Dialog in Window.Dialogues do
+            if type(Dialog) == "table" and type(Dialog.Destroy) == "function" and not Dialog.Destroyed then
+                Dialog:Destroy()
+            end
+        end
+
+        local tabsToDestroy = {}
+        Window:ForEachTab(function(_, Tab)
+            if type(Tab) == "table" then
+                table.insert(tabsToDestroy, Tab)
+            end
+        end)
+        for _, Tab in tabsToDestroy do
+            if type(Tab.Destroy) == "function" and not Tab.Destroyed then
+                Tab:Destroy()
+            end
+        end
+
+        Library:RemoveArrayItem(Library.Windows, Window)
+        Window:ClearRegistries()
+        table.clear(Window.Dialogues)
+
+        if MainFrame and MainFrame.Parent then
+            MainFrame:Destroy()
+        end
+
+        if Library.ActiveWindow == Window then
+            Library.ActiveWindow = nil
+        end
+        if Library.ActiveTab and Library.ActiveTab.Window == Window then
+            Library.ActiveTab = nil
+        end
+        if Library.ActiveDialog and Library.ActiveDialog.Window == Window then
+            Library.ActiveDialog = nil
+        end
+        Window.ActiveDialog = nil
+
+        for index = #Library.Windows, 1, -1 do
+            local Candidate = Library.Windows[index]
+            if type(Candidate) == "table" and not Candidate.Destroyed then
+                if Candidate.Visible then
+                    Candidate:SetActive()
+                    break
+                end
+            end
+        end
+
+        Library.Toggled = Library:IsAnyWindowVisible()
+        if not Library.Toggled then
+            TooltipLabel.Visible = false
+            Library:CloseTransientElements()
+        end
+    end
+
+    table.insert(Library.Windows, Window)
+    Window:SetActive()
+
+    function Window:SetCornerRadius(Radius: number)
+        assert(typeof(Radius) == "number", "Expected number for Radius got: " .. typeof(Radius))
+        Radius = math.min(Radius, 20)
+
+        for UICorner in Library.Corners do
+            if UICorner.CornerRadius.Offset == Library.CornerRadius / 2 then
+                UICorner.CornerRadius = UDim.new(0, Radius / 2)
+            else
+                UICorner.CornerRadius = UDim.new(0, Radius)
+            end
+        end
+
+        Library.CornerRadius = Radius
+        WindowInfo.CornerRadius = Radius
+
+        ResizeButton.Position = UDim2.new(1, -Radius / 4, 0, 0)
+        BottomBackground.Size = UDim2.new(1, 0, 0, 20 + Radius)
+
+        Window:ForEachTab(function(_, Tab)
+            if Tab.IsKeyTab then
+                return
+            end
+
+            for _, Tabbox in Tab.Tabboxes do
+                Tabbox:UpdateCorners()
+            end
+        end)
+    end
+
+    local function ApplyCompact()
+        IsCompact = Window:GetSidebarWidth() == WindowInfo.SidebarCompactWidth
+        if WindowInfo.DisableCompactingSnap then
+            IsCompact = Window:GetSidebarWidth() <= WindowInfo.CompactWidthActivation
+        end
+
+        WindowTitle.Visible = not IsCompact
+        if not WindowInfo.Icon then
+            WindowIcon.Visible = IsCompact
+        end
+
+        for _, Button in Window.TabButtons do
+            if not Button.Icon then
+                continue
+            end
+
+            Button.Label.Visible = not IsCompact
+            Button.Padding.PaddingBottom = UDim.new(0, IsCompact and 6 or 11)
+            Button.Padding.PaddingLeft = UDim.new(0, IsCompact and 6 or 12)
+            Button.Padding.PaddingRight = UDim.new(0, IsCompact and 6 or 12)
+            Button.Padding.PaddingTop = UDim.new(0, IsCompact and 6 or 11)
+            Button.Icon.SizeConstraint = IsCompact and Enum.SizeConstraint.RelativeXY or Enum.SizeConstraint.RelativeYY
+        end
+    end
+
+    function Window:IsSidebarCompacted()
+        return IsCompact
+    end
+
+    function Window:SetCompact(State)
+        Window:SetSidebarWidth(State and WindowInfo.SidebarCompactWidth or LastExpandedWidth)
+    end
+
+    function Window:GetSidebarWidth()
+        return Tabs.Size.X.Offset
+    end
+
+    function Window:SetSidebarWidth(Width)
+        Width = math.clamp(Width, 48, MainFrame.Size.X.Offset - WindowInfo.MinContainerWidth - 1)
+
+        DividerLine.Position = UDim2.fromOffset(Width, 0)
+        TopBarLine.Position = UDim2.fromOffset(Width + 1, 48)
+        TopBarLine.Size = UDim2.new(1, -Width - 1, 0, 1)
+
+        TitleHolder.Size = UDim2.new(0, Width, 1, 0)
+        RightWrapper.Size = UDim2.new(1, -Width - 16 - 1, 1, -16)
+        Tabs.Size = UDim2.new(0, Width, 1, -70)
+        Container.Size = UDim2.new(1, -Width - 1, 1, -70)
+
+        if WindowInfo.EnableCompacting then
+            ApplyCompact()
+        end
+        if not IsCompact then
+            LastExpandedWidth = Width
+        end
+    end
+
+    function Window:ShowTabInfo(Name)
+        CurrentTabLabel.Text = Name
+
+        if IsDefaultSearchbarSize then
+            SearchBox.Size = UDim2.fromScale(0.464, 1)
+        end
+        CurrentTabInfo.Visible = true
+    end
+    function Window:HideTabInfo()
+        CurrentTabInfo.Visible = false
+        if IsDefaultSearchbarSize then
+            SearchBox.Size = UDim2.fromScale(1, 1)
+        end
+    end
+
+    WindowBuilders.AttachTabBuilders(Window, {
+        WindowInfo = WindowInfo,
+        Tabs = Tabs,
+        DividerLine = DividerLine,
+        Container = Container,
+    })
+    WindowBuilders.AttachDialogBuilder(Window, {
+        WindowInfo = WindowInfo,
+        MainFrame = MainFrame,
+    })
 
     function Window:SetVisible(Value: boolean)
         if Window.Destroyed then
@@ -10425,12 +10473,13 @@ function Library:CreateWindow(WindowInfo)
     return Window
 end
 
+-- [Global Listeners & Default Settings]
 local function OnPlayerChange()
     if Library.Unloaded then
         return
     end
 
-    local PlayerList, ExcludedPlayerList = GetPlayers(), GetPlayers(true)
+    local PlayerList, ExcludedPlayerList = Helpers.GetPlayers(), Helpers.GetPlayers(true)
     for _, Dropdown in Options do
         if Dropdown.Type == "Dropdown" and Dropdown.SpecialType == "Player" then
             Dropdown:SetValues(Dropdown.ExcludeLocalPlayer and ExcludedPlayerList or PlayerList)
@@ -10443,7 +10492,7 @@ local function OnTeamChange()
         return
     end
 
-    local TeamList = GetTeams()
+    local TeamList = Helpers.GetTeams()
     for _, Dropdown in Options do
         if Dropdown.Type == "Dropdown" and Dropdown.SpecialType == "Team" then
             Dropdown:SetValues(TeamList)
