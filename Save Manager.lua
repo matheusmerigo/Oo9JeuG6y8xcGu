@@ -1,3 +1,4 @@
+-- [Services & Raw FS]
 local cloneref = (cloneref or clonereference or function(instance: any)
     return instance
 end)
@@ -9,14 +10,17 @@ local HttpService: HttpService = cloneref(game:GetService("HttpService"))
 local Players: Players = cloneref(game:GetService("Players"))
 local unpackFn = table.unpack or unpack
 
-local isfolderFn = type(isfolder) == "function" and clonefunction(isfolder) or nil
-local isfileFn = type(isfile) == "function" and clonefunction(isfile) or nil
-local listfilesFn = type(listfiles) == "function" and clonefunction(listfiles) or nil
-local readfileFn = type(readfile) == "function" and clonefunction(readfile) or nil
-local writefileFn = type(writefile) == "function" and clonefunction(writefile) or nil
-local delfileFn = type(delfile) == "function" and clonefunction(delfile) or nil
-local makefolderFn = type(makefolder) == "function" and clonefunction(makefolder) or nil
+local RawFS = {
+    isfolder = type(isfolder) == "function" and clonefunction(isfolder) or nil,
+    isfile = type(isfile) == "function" and clonefunction(isfile) or nil,
+    listfiles = type(listfiles) == "function" and clonefunction(listfiles) or nil,
+    readfile = type(readfile) == "function" and clonefunction(readfile) or nil,
+    writefile = type(writefile) == "function" and clonefunction(writefile) or nil,
+    delfile = type(delfile) == "function" and clonefunction(delfile) or nil,
+    makefolder = type(makefolder) == "function" and clonefunction(makefolder) or nil,
+}
 
+-- [State]
 local SaveManager = {} do
     SaveManager.Folder = "MidgardLibSettings"
     SaveManager.Ignore = {}
@@ -39,6 +43,7 @@ local SaveManager = {} do
     SaveManager.DebugEnabled = false
     SaveManager.DebugScopes = {}
 
+    -- [Filesystem & JSON Helpers]
     local function trim(text)
         return (tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", ""))
     end
@@ -49,41 +54,43 @@ local SaveManager = {} do
         end
     end
 
-    local function safeIsFile(path)
-        if type(isfileFn) ~= "function" or type(path) ~= "string" or path == "" then
+    local FS = {}
+
+    function FS.IsFile(path)
+        if type(RawFS.isfile) ~= "function" or type(path) ~= "string" or path == "" then
             return false
         end
-        local ok, result = pcall(isfileFn, path)
+        local ok, result = pcall(RawFS.isfile, path)
         return ok and result == true
     end
 
-    local function safeIsFolder(path)
-        if type(isfolderFn) ~= "function" or type(path) ~= "string" or path == "" then
+    function FS.IsFolder(path)
+        if type(RawFS.isfolder) ~= "function" or type(path) ~= "string" or path == "" then
             return false
         end
-        local ok, result = pcall(isfolderFn, path)
+        local ok, result = pcall(RawFS.isfolder, path)
         return ok and result == true
     end
 
-    local function safeListFiles(path)
-        if type(listfilesFn) ~= "function" or type(path) ~= "string" or path == "" then
+    function FS.ListFiles(path)
+        if type(RawFS.listfiles) ~= "function" or type(path) ~= "string" or path == "" then
             return false, nil, "listfiles unavailable"
         end
-        local ok, result = pcall(listfilesFn, path)
+        local ok, result = pcall(RawFS.listfiles, path)
         if not ok or type(result) ~= "table" then
             return false, nil, tostring(ok and "invalid listfiles response" or result)
         end
         return true, result
     end
 
-    local function safeReadFile(path)
-        if type(readfileFn) ~= "function" then
+    function FS.ReadFile(path)
+        if type(RawFS.readfile) ~= "function" then
             return false, nil, "readfile unavailable"
         end
-        if type(path) ~= "string" or path == "" or not safeIsFile(path) then
+        if type(path) ~= "string" or path == "" or not FS.IsFile(path) then
             return false, nil, "invalid file"
         end
-        local ok, data = pcall(readfileFn, path)
+        local ok, data = pcall(RawFS.readfile, path)
         if not ok then
             return false, nil, tostring(data)
         end
@@ -93,8 +100,8 @@ local SaveManager = {} do
         return true, data
     end
 
-    local function safeWriteFile(path, data)
-        if type(writefileFn) ~= "function" then
+    function FS.WriteFile(path, data)
+        if type(RawFS.writefile) ~= "function" then
             return false, "writefile unavailable"
         end
         if type(path) ~= "string" or path == "" then
@@ -103,45 +110,45 @@ local SaveManager = {} do
         if type(data) ~= "string" then
             return false, "invalid data"
         end
-        local ok, err = pcall(writefileFn, path, data)
+        local ok, err = pcall(RawFS.writefile, path, data)
         if not ok then
             return false, tostring(err)
         end
         return true
     end
 
-    local function safeDeleteFile(path)
-        if type(path) ~= "string" or path == "" or not safeIsFile(path) then
+    function FS.DeleteFile(path)
+        if type(path) ~= "string" or path == "" or not FS.IsFile(path) then
             return true
         end
-        if type(delfileFn) ~= "function" then
+        if type(RawFS.delfile) ~= "function" then
             return false, "delfile unavailable"
         end
-        local ok, err = pcall(delfileFn, path)
+        local ok, err = pcall(RawFS.delfile, path)
         if not ok then
             return false, tostring(err)
         end
         return true
     end
 
-    local function safeMakeFolder(path)
+    function FS.MakeFolder(path)
         if type(path) ~= "string" or path == "" then
             return false, "invalid folder path"
         end
-        if safeIsFolder(path) then
+        if FS.IsFolder(path) then
             return true
         end
-        if type(makefolderFn) ~= "function" then
+        if type(RawFS.makefolder) ~= "function" then
             return false, "makefolder unavailable"
         end
-        local ok, err = pcall(makefolderFn, path)
+        local ok, err = pcall(RawFS.makefolder, path)
         if not ok then
             return false, tostring(err)
         end
         return true
     end
 
-    local function encodeJsonText(data)
+    function FS.EncodeJson(data)
         local ok, encoded = pcall(HttpService.JSONEncode, HttpService, data)
         if not ok or type(encoded) ~= "string" then
             return false, nil, tostring(ok and "invalid encoded json" or encoded)
@@ -149,7 +156,7 @@ local SaveManager = {} do
         return true, encoded
     end
 
-    local function decodeJsonText(text)
+    function FS.DecodeJson(text)
         if type(text) ~= "string" or trim(text) == "" then
             return false, nil, "empty json"
         end
@@ -163,23 +170,23 @@ local SaveManager = {} do
         return true, decoded
     end
 
-    local function writeJsonFileVerified(path, encodedJson)
-        if safeIsFile(path) then
-            local prevOk, prevText = safeReadFile(path)
+    function FS.WriteJsonVerified(path, encodedJson)
+        if FS.IsFile(path) then
+            local prevOk, prevText = FS.ReadFile(path)
             if prevOk and prevText ~= "" and prevText ~= encodedJson then
-                local bakOk, bakErr = safeWriteFile(path .. ".bak", prevText)
+                local bakOk, bakErr = FS.WriteFile(path .. ".bak", prevText)
                 if not bakOk then
                     SaveManager:DebugLog("FS", "Backup write failed for %s: %s", tostring(path), tostring(bakErr))
                 end
             end
         end
 
-        local writeOk, writeErr = safeWriteFile(path, encodedJson)
+        local writeOk, writeErr = FS.WriteFile(path, encodedJson)
         if not writeOk then
             return false, "failed to write file: " .. tostring(writeErr)
         end
 
-        local readOk, writtenText, readErr = safeReadFile(path)
+        local readOk, writtenText, readErr = FS.ReadFile(path)
         if not readOk then
             return false, "failed to verify file: " .. tostring(readErr)
         end
@@ -191,10 +198,10 @@ local SaveManager = {} do
         return true
     end
 
-    local function readAndDecodeJsonWithBackup(path)
-        local readOk, rawText, readErr = safeReadFile(path)
+    function FS.ReadJsonWithBackup(path)
+        local readOk, rawText, readErr = FS.ReadFile(path)
         if readOk then
-            local decodeOk, decoded, decodeErr = decodeJsonText(rawText)
+            local decodeOk, decoded, decodeErr = FS.DecodeJson(rawText)
             if decodeOk then
                 return true, decoded, false, nil
             end
@@ -202,11 +209,11 @@ local SaveManager = {} do
         end
 
         local bakPath = path .. ".bak"
-        local bakReadOk, bakText = safeReadFile(bakPath)
+        local bakReadOk, bakText = FS.ReadFile(bakPath)
         if bakReadOk then
-            local bakDecodeOk, bakDecoded = decodeJsonText(bakText)
+            local bakDecodeOk, bakDecoded = FS.DecodeJson(bakText)
             if bakDecodeOk then
-                local restoreOk, restoreErr = safeWriteFile(path, bakText)
+                local restoreOk, restoreErr = FS.WriteFile(path, bakText)
                 if not restoreOk then
                     SaveManager:DebugLog("FS", "Backup restore write failed for %s: %s", tostring(path), tostring(restoreErr))
                 end
@@ -216,6 +223,8 @@ local SaveManager = {} do
 
         return false, nil, false, readErr or "invalid file"
     end
+
+    -- [Dropdown & Value Helpers]
 
     local function resolveSingleDropdownValue(values, rawValue, fallbackLabel)
         if rawValue == nil then
@@ -271,6 +280,7 @@ local SaveManager = {} do
     local plr = Players.LocalPlayer
     SaveManager.SubFolder = (plr and plr.Name) or ""
 
+    -- [Parsers]
     SaveManager.Parser = {
         Toggle = {
             Save = function(idx, object)
@@ -416,7 +426,7 @@ local SaveManager = {} do
         },
     }
 
-    -- Library
+    -- [Library & Async]
     function SaveManager:SetLibrary(library)
         if library ~= self.Library then
             if self._objectChangedConnection then
@@ -467,7 +477,7 @@ local SaveManager = {} do
         end)
     end
 
-    -- Pending queue
+    -- [Pending Load Queue]
     function SaveManager:ClearPendingLoads()
         if self.PendingLoadWorker then
             cancelThread(self.PendingLoadWorker)
@@ -550,7 +560,7 @@ local SaveManager = {} do
         end
     end
 
-    -- Folders
+    -- [Folder & Path Management]
     function SaveManager:GetSettingsRootPath()
         return self.Folder
     end
@@ -591,7 +601,7 @@ local SaveManager = {} do
         local allOk = true
 
         for i = 1, #paths do
-            local ok, err = safeMakeFolder(paths[i])
+            local ok, err = FS.MakeFolder(paths[i])
             if not ok then
                 allOk = false
                 self:DebugLog("FS", "Failed to create folder %s: %s", tostring(paths[i]), tostring(err))
@@ -673,7 +683,7 @@ local SaveManager = {} do
         end
     end
 
-    -- Serialize
+    -- [Serialization & Config Operations]
     function SaveManager:SerializeCurrentState()
         local lib = self.Library
         if not lib then return false, "library not set" end
@@ -767,19 +777,19 @@ local SaveManager = {} do
             return false, data
         end
 
-        local success, encoded, encodeErr = encodeJsonText(data)
+        local success, encoded, encodeErr = FS.EncodeJson(data)
         if not success then
             return false, "failed to encode data: " .. tostring(encodeErr)
         end
 
-        if self._lastSavedJson[fullPath] == encoded and safeIsFile(fullPath) then
+        if self._lastSavedJson[fullPath] == encoded and FS.IsFile(fullPath) then
             if not silent then
                 self.CurrentConfig = name
             end
             return true
         end
 
-        local successWrite, err = writeJsonFileVerified(fullPath, encoded)
+        local successWrite, err = FS.WriteJsonVerified(fullPath, encoded)
         if not successWrite then
             return false, err
         end
@@ -817,7 +827,7 @@ local SaveManager = {} do
             rawText = fetched
         end
 
-        local success, decoded, decodeErr = decodeJsonText(rawText)
+        local success, decoded, decodeErr = FS.DecodeJson(rawText)
         if not success then
             return false, "invalid config json: " .. tostring(decodeErr)
         end
@@ -836,7 +846,7 @@ local SaveManager = {} do
             return false, data
         end
 
-        local encodedSuccess, encoded, encodeErr = encodeJsonText(data)
+        local encodedSuccess, encoded, encodeErr = FS.EncodeJson(data)
         if not encodedSuccess then
             return false, "failed to encode config: " .. tostring(encodeErr)
         end
@@ -858,7 +868,7 @@ local SaveManager = {} do
         local file = self:GetConfigPath(name, true)
         self._lastSavedJson[file] = nil
 
-        local success, decoded, recoveredFromBackup, loadErr = readAndDecodeJsonWithBackup(file)
+        local success, decoded, recoveredFromBackup, loadErr = FS.ReadJsonWithBackup(file)
         if not success then
             return false, loadErr or "invalid file"
         end
@@ -891,13 +901,13 @@ local SaveManager = {} do
         local file = self:GetConfigPath(name, true)
         local bakFile = file .. ".bak"
 
-        if not safeIsFile(file) and not safeIsFile(bakFile) then
+        if not FS.IsFile(file) and not FS.IsFile(bakFile) then
             return false, "invalid file"
         end
 
-        local success, err = safeDeleteFile(file)
+        local success, err = FS.DeleteFile(file)
         if not success then return false, "delete file error: " .. tostring(err) end
-        local bakSuccess, bakErr = safeDeleteFile(bakFile)
+        local bakSuccess, bakErr = FS.DeleteFile(bakFile)
         if not bakSuccess then
             self:DebugLog("FS", "Failed to delete backup %s: %s", tostring(bakFile), tostring(bakErr))
         end
@@ -913,7 +923,7 @@ local SaveManager = {} do
 
     -- Config list
     function SaveManager:RefreshConfigList()
-        local ok, list, err = safeListFiles(self:GetSettingsPath(true))
+        local ok, list, err = FS.ListFiles(self:GetSettingsPath(true))
         if not ok then
             warn("Failed to Load Config List: " .. tostring(err))
             return {}
@@ -932,9 +942,9 @@ local SaveManager = {} do
         return out
     end
 
-    -- Autoload read
+    -- [Autoload & Autosave Policy]
     function SaveManager:GetAutoloadConfig()
-        local successRead, name = safeReadFile(self:GetAutoloadPath(true))
+        local successRead, name = FS.ReadFile(self:GetAutoloadPath(true))
         if not successRead then
             return ""
         end
@@ -953,7 +963,7 @@ local SaveManager = {} do
             lib.Toggles.SaveManager_AutoSave:SetValue(false)
         end
 
-        local success, err = safeWriteFile(self:GetAutoloadPath(true), name)
+        local success, err = FS.WriteFile(self:GetAutoloadPath(true), name)
         if not success then return false, "write file error: " .. tostring(err) end
 
         if not preserveAutoSave then
@@ -966,7 +976,7 @@ local SaveManager = {} do
 
     -- Autoload clear
     function SaveManager:DeleteAutoLoadConfig(skipMetadataSave)
-        local success, err = safeDeleteFile(self:GetAutoloadPath(true))
+        local success, err = FS.DeleteFile(self:GetAutoloadPath(true))
         if not success then return false, err end
 
         self.ManualAutoload = nil
@@ -1074,7 +1084,7 @@ local SaveManager = {} do
         end
     end
 
-    -- Config UI
+    -- [Config UI]
     function SaveManager:BuildManagedConfigSection(tab)
         assert(self.Library, "Must set SaveManager.Library")
 
@@ -1194,7 +1204,7 @@ local SaveManager = {} do
         self:Initialize()
     end
 
-    -- Autosave cancel
+    -- [Autosave Lifecycle & Metadata]
     function SaveManager:CancelAutoSaveTimer(clearDirty)
         if self._autoSaveTimer then
             cancelThread(self._autoSaveTimer)
@@ -1337,14 +1347,14 @@ local SaveManager = {} do
             CurrentConfig = self.CurrentConfig,
             ManualAutoload = manualAutoload or nil,
         }
-        local encodedSuccess, encoded, encodeErr = encodeJsonText(data)
+        local encodedSuccess, encoded, encodeErr = FS.EncodeJson(data)
         if not encodedSuccess then return false, "failed to encode autosave metadata: " .. tostring(encodeErr) end
 
-        if self._lastMetaJson == encoded and safeIsFile(path) then
+        if self._lastMetaJson == encoded and FS.IsFile(path) then
             return true
         end
 
-        local writeSuccess, writeErr = writeJsonFileVerified(path, encoded)
+        local writeSuccess, writeErr = FS.WriteJsonVerified(path, encoded)
         if not writeSuccess then return false, writeErr end
 
         self._lastMetaJson = encoded
@@ -1359,20 +1369,20 @@ local SaveManager = {} do
 
         local path = self:GetAutoSaveMetadataPath(true)
 
-        if not safeIsFile(path) and not safeIsFile(path .. ".bak") then
+        if not FS.IsFile(path) and not FS.IsFile(path .. ".bak") then
             return true
         end
 
         self.LoadingMetadata = true
         local ok, result, errMsg = pcall(function()
-            local decodeOk, decoded, recoveredFromBackup, metaErr = readAndDecodeJsonWithBackup(path)
+            local decodeOk, decoded, recoveredFromBackup, metaErr = FS.ReadJsonWithBackup(path)
             if not decodeOk then
                 warn("Failed to Load Autosave Metadata: " .. tostring(metaErr or "invalid autosave metadata"))
                 self.ManualAutoload = nil
                 self.CurrentConfig = nil
                 self._lastMetaJson = nil
-                safeDeleteFile(path)
-                safeDeleteFile(path .. ".bak")
+                FS.DeleteFile(path)
+                FS.DeleteFile(path .. ".bak")
                 return false, metaErr or "invalid autosave metadata"
             end
             if recoveredFromBackup then
@@ -1397,7 +1407,7 @@ local SaveManager = {} do
                     end
                     self.CurrentConfig = nil
                     decoded.Enabled = false
-                    safeDeleteFile(path)
+                    FS.DeleteFile(path)
                 end
             end
 
@@ -1421,6 +1431,7 @@ local SaveManager = {} do
 
 end
 
+-- [Global Registration]
 local env = getgenv and getgenv() or _G
 env.MidgardSaveManager = SaveManager
 env.SaveManager = SaveManager
