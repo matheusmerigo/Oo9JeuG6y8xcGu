@@ -7819,6 +7819,34 @@ do
 
         local collapseToken = 0
         local arrowTween = nil
+        local strokeTweens = {}
+        local strokeOrigTransparency = setmetatable({}, { __mode = "k" })
+
+        local function cancelStrokeTweens()
+            for _, tw in ipairs(strokeTweens) do
+                tw:Cancel()
+            end
+            table.clear(strokeTweens)
+        end
+
+        local function fadeInnerStrokes(targetVisible: boolean, duration: number)
+            cancelStrokeTweens()
+            local info = TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+            for _, desc in ipairs(Container:GetDescendants()) do
+                if desc:IsA("UIStroke") then
+                    if strokeOrigTransparency[desc] == nil then
+                        strokeOrigTransparency[desc] = desc.Transparency
+                    end
+                    local targetT = targetVisible and strokeOrigTransparency[desc] or 1
+                    if targetVisible then
+                        desc.Transparency = 1
+                    end
+                    local tw = TweenService:Create(desc, info, { Transparency = targetT })
+                    table.insert(strokeTweens, tw)
+                    tw:Play()
+                end
+            end
+        end
 
         function self:ApplyCollapse()
             collapseToken += 1
@@ -7831,26 +7859,34 @@ do
                 if DividerLine then
                     DividerLine.Visible = not self.HideDivider
                 end
+                fadeInnerStrokes(true, 0.22)
+                DeferredResize(self)
 
-                task.delay(0.22, function()
+                task.delay(0.24, function()
                     if collapseToken == token and not self.Collapsed then
                         Holder.ClipsDescendants = false
                     end
                 end)
             else
                 Holder.ClipsDescendants = true
+                fadeInnerStrokes(false, 0.1)
+                self:Resize()
+
                 task.delay(0.18, function()
                     if collapseToken == token and self.Collapsed then
                         Container.Visible = false
                         if DividerLine then
                             DividerLine.Visible = false
                         end
+                        cancelStrokeTweens()
+                        for desc, origT in pairs(strokeOrigTransparency) do
+                            if desc and desc.Parent then
+                                desc.Transparency = origT
+                            end
+                        end
                     end
                 end)
             end
-
-            self:Resize()
-            DeferredResize(self)
 
             if arrowTween then
                 arrowTween:Cancel()
