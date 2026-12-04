@@ -4342,7 +4342,7 @@ do
 
         local IdleHolder = New("Frame", {
             BackgroundTransparency = 1,
-            Size = UDim.new(1, 0, 0, 16),
+            Size = UDim2.new(1, 0, 0, 16),
             Visible = true,
             Parent = StatusCard,
         })
