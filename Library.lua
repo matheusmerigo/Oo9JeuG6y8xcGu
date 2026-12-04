@@ -4329,10 +4329,10 @@ do
         AddCorner(StatusCard, Library.CornerRadius / 2)
         Library:AddOutline(StatusCard)
         New("UIPadding", {
-            PaddingBottom = UDim.new(0, 8),
+            PaddingBottom = UDim.new(0, 6),
             PaddingLeft = UDim.new(0, 9),
             PaddingRight = UDim.new(0, 9),
-            PaddingTop = UDim.new(0, 8),
+            PaddingTop = UDim.new(0, 6),
             Parent = StatusCard,
         })
         New("UIListLayout", {
@@ -4342,7 +4342,7 @@ do
 
         local IdleHolder = New("Frame", {
             BackgroundTransparency = 1,
-            Size = UDim2.new(1, 0, 0, 26),
+            Size = UDim.new(1, 0, 0, 16),
             Visible = true,
             Parent = StatusCard,
         })
@@ -4354,7 +4354,7 @@ do
             ImageTransparency = 0.35,
             Position = UDim2.fromScale(0.5, 0.5),
             ScaleType = Enum.ScaleType.Fit,
-            Size = UDim2.fromOffset(22, 22),
+            Size = UDim2.fromOffset(16, 16),
             Parent = IdleHolder,
         })
 
