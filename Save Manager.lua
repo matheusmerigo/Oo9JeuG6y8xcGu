@@ -1,65 +1,36 @@
 local cloneref = (cloneref or clonereference or function(instance: any)
     return instance
 end)
-local clonefunction = (clonefunction or copyfunction or function(func) 
-    return func 
+local clonefunction = (clonefunction or copyfunction or function(func)
+    return func
 end)
 
 local HttpService: HttpService = cloneref(game:GetService("HttpService"))
 local Players: Players = cloneref(game:GetService("Players"))
-local isfolder, isfile, listfiles = isfolder, isfile, listfiles
 local unpackFn = table.unpack or unpack
 
-if typeof(clonefunction) == "function" then
-    local
-        isfolder_copy,
-        isfile_copy,
-        listfiles_copy = clonefunction(isfolder), clonefunction(isfile), clonefunction(listfiles)
-
-    local isfolder_success, isfolder_result = pcall(function()
-        return isfolder_copy("test" .. tostring(math.random(1000000, 9999999)))
-    end)
-
-    if not isfolder_success or typeof(isfolder_result) ~= "boolean" then
-        isfolder = function(folder)
-            local success, data = pcall(isfolder_copy, folder)
-            return (if success then data else false)
-        end
-
-        isfile = function(file)
-            local success, data = pcall(isfile_copy, file)
-            return (if success then data else false)
-        end
-
-        listfiles = function(folder)
-            local success, data = pcall(listfiles_copy, folder)
-            return (if success then data else {})
-        end
-    end
-end
+local isfolderFn = type(isfolder) == "function" and clonefunction(isfolder) or nil
+local isfileFn = type(isfile) == "function" and clonefunction(isfile) or nil
+local listfilesFn = type(listfiles) == "function" and clonefunction(listfiles) or nil
+local readfileFn = type(readfile) == "function" and clonefunction(readfile) or nil
+local writefileFn = type(writefile) == "function" and clonefunction(writefile) or nil
+local delfileFn = type(delfile) == "function" and clonefunction(delfile) or nil
+local makefolderFn = type(makefolder) == "function" and clonefunction(makefolder) or nil
 
 local SaveManager = {} do
     SaveManager.Folder = "MidgardLibSettings"
-    SaveManager.Ignore = {
-        ["BackgroundColor"] = true, ["MainColor"] = true, ["AccentColor"] = true, ["OutlineColor"] = true, 
-        ["FontColor"] = true, ["FontFace"] = true, ["ToggleColor"] = true, ["SliderColor"] = true,
-    }
-    SaveManager.IgnoreExport = {}
+    SaveManager.Ignore = {}
     SaveManager.Library = nil
-    SaveManager.CustomSave = nil
-    SaveManager.CustomExport = nil
-    SaveManager.CustomLoad = nil
-    SaveManager.CustomValidate = nil
     SaveManager.CurrentConfig = nil
     SaveManager.ManualAutoload = nil
-    SaveManager.ConfigVersion = nil
-    SaveManager.UseCustomStateAsPrimary = false
     SaveManager.AutoSaveDebounce = 1
     SaveManager.PendingLoads = {}
     SaveManager.PendingLoadWorker = nil
     SaveManager.AutoSaveDirty = false
     SaveManager._autoSaveTimer = nil
     SaveManager._objectChangedConnection = nil
+    SaveManager._unloadConnection = nil
+    SaveManager._loadGeneration = 0
     SaveManager._foldersReady = false
     SaveManager._lastSavedJson = {}
     SaveManager._lastMetaJson = nil
@@ -68,19 +39,62 @@ local SaveManager = {} do
     SaveManager.DebugEnabled = false
     SaveManager.DebugScopes = {}
 
+    local function trim(text)
+        return (tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+
+    local function cancelThread(thread)
+        if typeof(thread) == "thread" and thread ~= coroutine.running() and coroutine.status(thread) ~= "dead" then
+            pcall(task.cancel, thread)
+        end
+    end
+
+    local function safeIsFile(path)
+        if type(isfileFn) ~= "function" or type(path) ~= "string" or path == "" then
+            return false
+        end
+        local ok, result = pcall(isfileFn, path)
+        return ok and result == true
+    end
+
+    local function safeIsFolder(path)
+        if type(isfolderFn) ~= "function" or type(path) ~= "string" or path == "" then
+            return false
+        end
+        local ok, result = pcall(isfolderFn, path)
+        return ok and result == true
+    end
+
+    local function safeListFiles(path)
+        if type(listfilesFn) ~= "function" or type(path) ~= "string" or path == "" then
+            return false, nil, "listfiles unavailable"
+        end
+        local ok, result = pcall(listfilesFn, path)
+        if not ok or type(result) ~= "table" then
+            return false, nil, tostring(ok and "invalid listfiles response" or result)
+        end
+        return true, result
+    end
+
     local function safeReadFile(path)
-        if type(readfile) ~= "function" or type(path) ~= "string" or path == "" or not isfile(path) then
+        if type(readfileFn) ~= "function" then
+            return false, nil, "readfile unavailable"
+        end
+        if type(path) ~= "string" or path == "" or not safeIsFile(path) then
             return false, nil, "invalid file"
         end
-        local ok, data = pcall(readfile, path)
-        if not ok or type(data) ~= "string" then
-            return false, nil, "read error"
+        local ok, data = pcall(readfileFn, path)
+        if not ok then
+            return false, nil, tostring(data)
+        end
+        if type(data) ~= "string" then
+            return false, nil, "invalid file data"
         end
         return true, data
     end
 
     local function safeWriteFile(path, data)
-        if type(writefile) ~= "function" then
+        if type(writefileFn) ~= "function" then
             return false, "writefile unavailable"
         end
         if type(path) ~= "string" or path == "" then
@@ -89,7 +103,7 @@ local SaveManager = {} do
         if type(data) ~= "string" then
             return false, "invalid data"
         end
-        local ok, err = pcall(writefile, path, data)
+        local ok, err = pcall(writefileFn, path, data)
         if not ok then
             return false, tostring(err)
         end
@@ -97,13 +111,13 @@ local SaveManager = {} do
     end
 
     local function safeDeleteFile(path)
-        if type(path) ~= "string" or path == "" or not isfile(path) then
+        if type(path) ~= "string" or path == "" or not safeIsFile(path) then
             return true
         end
-        if type(delfile) ~= "function" then
+        if type(delfileFn) ~= "function" then
             return false, "delfile unavailable"
         end
-        local ok, err = pcall(delfile, path)
+        local ok, err = pcall(delfileFn, path)
         if not ok then
             return false, tostring(err)
         end
@@ -114,35 +128,49 @@ local SaveManager = {} do
         if type(path) ~= "string" or path == "" then
             return false, "invalid folder path"
         end
-        if isfolder(path) then
+        if safeIsFolder(path) then
             return true
         end
-        if type(makefolder) ~= "function" then
+        if type(makefolderFn) ~= "function" then
             return false, "makefolder unavailable"
         end
-        local ok, err = pcall(makefolder, path)
+        local ok, err = pcall(makefolderFn, path)
         if not ok then
             return false, tostring(err)
         end
         return true
     end
 
+    local function encodeJsonText(data)
+        local ok, encoded = pcall(HttpService.JSONEncode, HttpService, data)
+        if not ok or type(encoded) ~= "string" then
+            return false, nil, tostring(ok and "invalid encoded json" or encoded)
+        end
+        return true, encoded
+    end
+
     local function decodeJsonText(text)
-        if type(text) ~= "string" or text:gsub("%s+", "") == "" then
+        if type(text) ~= "string" or trim(text) == "" then
             return false, nil, "empty json"
         end
         local ok, decoded = pcall(HttpService.JSONDecode, HttpService, text)
-        if not ok or type(decoded) ~= "table" then
-            return false, nil, "decode error"
+        if not ok then
+            return false, nil, tostring(decoded)
+        end
+        if type(decoded) ~= "table" then
+            return false, nil, "invalid json structure"
         end
         return true, decoded
     end
 
     local function writeJsonFileVerified(path, encodedJson)
-        if isfile(path) then
+        if safeIsFile(path) then
             local prevOk, prevText = safeReadFile(path)
             if prevOk and prevText ~= "" and prevText ~= encodedJson then
-                safeWriteFile(path .. ".bak", prevText)
+                local bakOk, bakErr = safeWriteFile(path .. ".bak", prevText)
+                if not bakOk then
+                    SaveManager:DebugLog("FS", "Backup write failed for %s: %s", tostring(path), tostring(bakErr))
+                end
             end
         end
 
@@ -174,26 +202,74 @@ local SaveManager = {} do
         end
 
         local bakPath = path .. ".bak"
-        if isfile(bakPath) then
-            local bakReadOk, bakText = safeReadFile(bakPath)
-            if bakReadOk then
-                local bakDecodeOk, bakDecoded = decodeJsonText(bakText)
-                if bakDecodeOk then
-                    safeWriteFile(path, bakText)
-                    return true, bakDecoded, true, nil
+        local bakReadOk, bakText = safeReadFile(bakPath)
+        if bakReadOk then
+            local bakDecodeOk, bakDecoded = decodeJsonText(bakText)
+            if bakDecodeOk then
+                local restoreOk, restoreErr = safeWriteFile(path, bakText)
+                if not restoreOk then
+                    SaveManager:DebugLog("FS", "Backup restore write failed for %s: %s", tostring(path), tostring(restoreErr))
                 end
+                return true, bakDecoded, true, nil
             end
         end
 
         return false, nil, false, readErr or "invalid file"
     end
 
-    do
-        local ok, plr = pcall(function()
-            return Players.LocalPlayer
-        end)
-        SaveManager.SubFolder = (ok and plr and plr.Name) or ""
+    local function resolveSingleDropdownValue(values, rawValue, fallbackLabel)
+        if rawValue == nil then
+            return nil
+        end
+
+        if values and table.find(values, rawValue) then
+            return rawValue
+        end
+
+        local lookup = if fallbackLabel ~= nil then fallbackLabel else rawValue
+        for _, candidate in values or {} do
+            if tostring(candidate) == tostring(lookup) then
+                return candidate
+            end
+        end
+
+        return rawValue
     end
+
+    local function resolveMultiDropdownValue(values, rawTable, fallbackEntries)
+        local resolved = {}
+
+        if typeof(rawTable) == "table" then
+            for rawKey, active in rawTable do
+                if active then
+                    local candidate = resolveSingleDropdownValue(values, rawKey, rawKey)
+                    if candidate ~= nil then
+                        resolved[candidate] = true
+                    end
+                end
+            end
+        end
+
+        if typeof(fallbackEntries) == "table" then
+            for _, entry in fallbackEntries do
+                local candidate = resolveSingleDropdownValue(values, entry.value, entry.label)
+                if candidate ~= nil then
+                    resolved[candidate] = true
+                end
+            end
+        end
+
+        return resolved
+    end
+
+    local function isAutoSaveEnabled(self)
+        local lib = self.Library
+        local toggle = lib and lib.Toggles and lib.Toggles.SaveManager_AutoSave
+        return toggle ~= nil and toggle.Value == true
+    end
+
+    local plr = Players.LocalPlayer
+    SaveManager.SubFolder = (plr and plr.Name) or ""
 
     SaveManager.Parser = {
         Toggle = {
@@ -276,61 +352,6 @@ local SaveManager = {} do
                 local object = lib.Options[idx]
                 if not object then return end
 
-                local function resolveSingleDropdownValue(rawValue, fallbackLabel)
-                    if rawValue == nil then
-                        return nil
-                    end
-
-                    if table.find(object.Values, rawValue) then
-                        return rawValue
-                    end
-
-                    if fallbackLabel ~= nil then
-                        for _, candidate in object.Values or {} do
-                            if tostring(candidate) == tostring(fallbackLabel) then
-                                return candidate
-                            end
-                        end
-                    end
-
-                    return rawValue
-                end
-
-                local function resolveMultiDropdownValue(rawTable, fallbackEntries)
-                    local resolved = {}
-
-                    if typeof(rawTable) == "table" then
-                        for rawKey, active in rawTable do
-                            local candidate = nil
-                            if table.find(object.Values, rawKey) then
-                                candidate = rawKey
-                            else
-                                for _, optionValue in object.Values or {} do
-                                    if tostring(optionValue) == tostring(rawKey) then
-                                        candidate = optionValue
-                                        break
-                                    end
-                                end
-                            end
-
-                            if candidate ~= nil and active then
-                                resolved[candidate] = true
-                            end
-                        end
-                    end
-
-                    if typeof(fallbackEntries) == "table" then
-                        for _, entry in fallbackEntries do
-                            local candidate = resolveSingleDropdownValue(entry.value, entry.label)
-                            if candidate ~= nil then
-                                resolved[candidate] = true
-                            end
-                        end
-                    end
-
-                    return resolved
-                end
-
                 local value = data.value
                 if object.SpecialType == "Player" then
                     if data.multi then
@@ -344,23 +365,21 @@ local SaveManager = {} do
                             end
                             value = resolved
                         end
-                    else
-                        if typeof(value) == "string" and value ~= "" then
-                            local player = Players:FindFirstChild(value)
-                            if player and player:IsA("Player") then
-                                value = player
-                            else
-                                return
-                            end
+                    elseif typeof(value) == "string" and value ~= "" then
+                        local player = Players:FindFirstChild(value)
+                        if player and player:IsA("Player") then
+                            value = player
+                        else
+                            return
                         end
                     end
                 elseif data.multi then
-                    value = resolveMultiDropdownValue(value, data.entries)
+                    value = resolveMultiDropdownValue(object.Values, value, data.entries)
                 else
-                    value = resolveSingleDropdownValue(value, data.label)
+                    value = resolveSingleDropdownValue(object.Values, value, data.label)
                 end
 
-                if object.Value ~= value then
+                if data.multi or object.Value ~= value then
                     if type(object.SetPendingValue) == "function" then
                         object:SetPendingValue(value)
                     else
@@ -399,20 +418,18 @@ local SaveManager = {} do
 
     -- Library
     function SaveManager:SetLibrary(library)
+        if library ~= self.Library then
+            if self._objectChangedConnection then
+                self._objectChangedConnection:Disconnect()
+                self._objectChangedConnection = nil
+            end
+            if self._unloadConnection then
+                self._unloadConnection:Disconnect()
+                self._unloadConnection = nil
+            end
+            self.Initialized = false
+        end
         self.Library = library
-    end
-
-    function SaveManager:IsSupported()
-        return type(isfolder) == "function"
-            and type(isfile) == "function"
-            and type(readfile) == "function"
-            and type(writefile) == "function"
-            and type(makefolder) == "function"
-    end
-
-    function SaveManager:SetDebugEnabled(enabled, scopes)
-        self.DebugEnabled = enabled == true
-        self.DebugScopes = type(scopes) == "table" and table.clone(scopes) or {}
     end
 
     function SaveManager:DebugLog(scope, message, ...)
@@ -425,79 +442,14 @@ local SaveManager = {} do
         end
 
         local formatted = tostring(message or "")
-        local ok, result = pcall(string.format, formatted, ...)
-        if ok then
-            formatted = result
+        if select("#", ...) > 0 then
+            local ok, result = pcall(string.format, formatted, ...)
+            if ok then
+                formatted = result
+            end
         end
 
         warn(string.format("[SaveManager:%s] %s", tostring(scope or "General"), formatted))
-    end
-
-    function SaveManager:GetDiagnostics()
-        local pendingLoadCount = 0
-        for _ in self.PendingLoads or {} do
-            pendingLoadCount += 1
-        end
-
-        return {
-            CurrentConfig = self.CurrentConfig,
-            ManualAutoload = self.ManualAutoload,
-            LoadingMetadata = self.LoadingMetadata == true,
-            AutoSaveDirty = self.AutoSaveDirty == true,
-            AutoSaveTimerActive = self._autoSaveTimer ~= nil,
-            PendingLoadCount = pendingLoadCount,
-            Initialized = self.Initialized == true,
-            AutoSaveDebounce = self.AutoSaveDebounce,
-            UseCustomStateAsPrimary = self.UseCustomStateAsPrimary == true,
-        }
-    end
-
-    function SaveManager:GetCustomSavePayload(context, configName)
-        local customSave = self.CustomSave
-        if context == "export" then
-            customSave = self.CustomExport or self.CustomSave
-        end
-
-        if type(customSave) ~= "function" then
-            return true, nil
-        end
-
-        return pcall(customSave, context, configName)
-    end
-
-    -- Custom state
-    function SaveManager:ConfigureCustomState(options)
-        if type(options) ~= "table" then
-            return false, "invalid custom state options"
-        end
-
-        if type(options.Save) == "function" then
-            self.CustomSave = options.Save
-        elseif type(options.Build) == "function" then
-            self.CustomSave = options.Build
-        end
-
-        if type(options.Export) == "function" then
-            self.CustomExport = options.Export
-        elseif self.CustomSave and options.Export == nil then
-            self.CustomExport = self.CustomSave
-        end
-
-        if type(options.Validate) == "function" then
-            self.CustomValidate = options.Validate
-        end
-
-        if type(options.Load) == "function" then
-            self.CustomLoad = options.Load
-        elseif type(options.Apply) == "function" then
-            self.CustomLoad = options.Apply
-        end
-
-        if type(options.UseAsPrimary) == "boolean" then
-            self.UseCustomStateAsPrimary = options.UseAsPrimary
-        end
-
-        return true
     end
 
     -- Async
@@ -508,13 +460,7 @@ local SaveManager = {} do
 
         local args = { n = select("#", ...), ... }
         return task.spawn(function()
-            local ok, err = xpcall(function()
-                if type(unpackFn) == "function" then
-                    callback(unpackFn(args, 1, args.n))
-                else
-                    callback()
-                end
-            end, debug.traceback)
+            local ok, err = xpcall(callback, debug.traceback, unpackFn(args, 1, args.n))
             if not ok then
                 warn(string.format("[SaveManager:%s] %s", tostring(scope or "Async"), tostring(err)))
             end
@@ -522,6 +468,14 @@ local SaveManager = {} do
     end
 
     -- Pending queue
+    function SaveManager:ClearPendingLoads()
+        if self.PendingLoadWorker then
+            cancelThread(self.PendingLoadWorker)
+            self.PendingLoadWorker = nil
+        end
+        table.clear(self.PendingLoads)
+    end
+
     function SaveManager:QueuePendingLoad(option)
         if type(option) ~= "table" or type(option.idx) ~= "string" or option.idx == "" then
             return
@@ -535,11 +489,11 @@ local SaveManager = {} do
     -- Pending apply
     function SaveManager:TryApplyPendingLoads()
         local lib = self.Library
-        if not (lib and lib.Options and lib.Toggles) then
-            return false
+        if not (lib and not lib.Unloaded and lib.Options and lib.Toggles) then
+            return
         end
 
-        local appliedAny = false
+        local loadGen = self._loadGeneration
         for idx, option in self.PendingLoads do
             local optionType = option and option.type
             local parser = optionType and self.Parser[optionType]
@@ -549,14 +503,15 @@ local SaveManager = {} do
                 local object = if optionType == "Toggle" then lib.Toggles[idx] else lib.Options[idx]
                 if object then
                     self.PendingLoads[idx] = nil
-                    appliedAny = true
                     self:DebugLog("PendingLoad", "Applying queued %s (%s)", tostring(idx), tostring(optionType))
-                    self:RunAsync("PendingLoad", parser.Load, idx, option)
+                    self:RunAsync("PendingLoad", function()
+                        if self._loadGeneration == loadGen and self.Library == lib and not lib.Unloaded then
+                            parser.Load(idx, option)
+                        end
+                    end)
                 end
             end
         end
-
-        return appliedAny
     end
 
     -- Pending worker
@@ -565,8 +520,13 @@ local SaveManager = {} do
             return
         end
 
-        self.PendingLoadWorker = self:RunAsync("PendingLoadWorker", function()
+        local workerGen = self._loadGeneration
+        local thread = self:RunAsync("PendingLoadWorker", function()
             for _ = 1, 60 do
+                if self._loadGeneration ~= workerGen or not self.Library or self.Library.Unloaded then
+                    break
+                end
+
                 self:TryApplyPendingLoads()
 
                 if next(self.PendingLoads) == nil then
@@ -576,23 +536,17 @@ local SaveManager = {} do
                 task.wait(0.25)
             end
 
+            if next(self.PendingLoads) ~= nil then
+                self:DebugLog("PendingLoad", "Timed out with unresolved pending loads; clearing queue")
+                table.clear(self.PendingLoads)
+            end
             self.PendingLoadWorker = nil
         end)
-    end
 
-    -- Section ignore
-    function SaveManager:IgnoreSection(section, shouldIgnore)
-        if typeof(section) ~= "table" then return end
-
-        local ignore = shouldIgnore ~= false
-        local elements = section.Elements
-        if typeof(elements) ~= "table" then return end
-
-        for _, element in elements do
-            local idx = typeof(element) == "table" and element.Idx or nil
-            if type(idx) == "string" and idx ~= "" then
-                self.Ignore[idx] = ignore
-            end
+        if typeof(thread) == "thread" and coroutine.status(thread) ~= "dead" then
+            self.PendingLoadWorker = thread
+        else
+            self.PendingLoadWorker = nil
         end
     end
 
@@ -601,7 +555,6 @@ local SaveManager = {} do
         return self.Folder
     end
 
-    -- Subfolder path
     function SaveManager:GetSubFolderPath()
         if typeof(self.SubFolder) ~= "string" or self.SubFolder == "" then
             return nil
@@ -610,88 +563,66 @@ local SaveManager = {} do
         return self:GetSettingsRootPath() .. "/" .. self.SubFolder
     end
 
-    -- Subfolder check
-    function SaveManager:CheckSubFolder(createFolder)
-        if typeof(self.SubFolder) ~= "string" or self.SubFolder == "" then return false end
-
-        if createFolder == true then
-            local subFolder = self:GetSubFolderPath()
-            if subFolder then
-                safeMakeFolder(subFolder)
-            end
-        end
-
-        return true
-    end
-
-    -- Paths
     function SaveManager:GetPaths()
         local paths = {}
-        local seen = {}
-        local function addPath(path)
-            if type(path) == "string" and path ~= "" and not seen[path] then
-                seen[path] = true
-                paths[#paths + 1] = path
+        local rootParts = self.Folder:split("/")
+        for idx = 1, #rootParts do
+            local segment = table.concat(rootParts, "/", 1, idx)
+            if segment ~= "" then
+                paths[#paths + 1] = segment
             end
         end
 
-        local parts = self.Folder:split("/")
-        for idx = 1, #parts do
-            addPath(table.concat(parts, "/", 1, idx))
-        end
-
-        if self:CheckSubFolder(false) then
-            local subFolder = self:GetSubFolderPath()
-            parts = subFolder:split("/")
-
-            for idx = 1, #parts do
-                addPath(table.concat(parts, "/", 1, idx))
+        if typeof(self.SubFolder) == "string" and self.SubFolder ~= "" then
+            local prefix = self.Folder
+            for _, part in self.SubFolder:split("/") do
+                if part ~= "" then
+                    prefix ..= "/" .. part
+                    paths[#paths + 1] = prefix
+                end
             end
         end
 
         return paths
     end
 
-    -- Folder tree
     function SaveManager:BuildFolderTree()
         local paths = self:GetPaths()
+        local allOk = true
 
         for i = 1, #paths do
-            safeMakeFolder(paths[i])
+            local ok, err = safeMakeFolder(paths[i])
+            if not ok then
+                allOk = false
+                self:DebugLog("FS", "Failed to create folder %s: %s", tostring(paths[i]), tostring(err))
+            end
         end
+
+        return allOk
     end
 
-    -- Folder check
-    function SaveManager:CheckFolderTree()
-        self:BuildFolderTree()
-        return true
-    end
-
-    -- Settings path
     function SaveManager:GetSettingsPath(createFolder)
         if createFolder ~= false and not self._foldersReady then
-            self:CheckFolderTree()
-            if self:CheckSubFolder(true) then
+            if self:BuildFolderTree() then
                 self._foldersReady = true
-                return self:GetSubFolderPath()
             end
-            self._foldersReady = true
-            return self:GetSettingsRootPath()
         end
 
-        if self:CheckSubFolder(false) then
-            return self:GetSubFolderPath()
-        end
-
-        return self:GetSettingsRootPath()
+        return self:GetSubFolderPath() or self:GetSettingsRootPath()
     end
 
-    -- Metadata path
+    function SaveManager:GetConfigPath(name, createFolder)
+        return self:GetSettingsPath(createFolder) .. "/" .. name .. ".json"
+    end
+
+    function SaveManager:GetAutoloadPath(createFolder)
+        return self:GetSettingsPath(createFolder) .. "/autoload.txt"
+    end
+
     function SaveManager:GetAutoSaveMetadataPath(createFolder)
         return self:GetSettingsPath(createFolder) .. "/autosave_meta.json"
     end
 
-    -- Ignore list
     function SaveManager:SetIgnoreIndexes(list)
         for _, key in list do
             self.Ignore[key] = true
@@ -702,23 +633,21 @@ local SaveManager = {} do
         self._foldersReady = false
         self._lastMetaJson = nil
         table.clear(self._lastSavedJson)
-        self:BuildFolderTree()
-        self._foldersReady = true
+        if self:BuildFolderTree() then
+            self._foldersReady = true
+        end
     end
 
-    -- Set folder
     function SaveManager:SetFolder(folder)
         self.Folder = folder
         rebuildFolderCache(self)
     end
 
-    -- Set subfolder
     function SaveManager:SetSubFolder(folder)
         self.SubFolder = folder
         rebuildFolderCache(self)
     end
 
-    -- Project config
     function SaveManager:ConfigureProject(options)
         if type(options) ~= "table" then return end
         if options.Library then
@@ -733,15 +662,6 @@ local SaveManager = {} do
         if type(options.Ignore) == "table" then
             self:SetIgnoreIndexes(options.Ignore)
         end
-        if type(options.IgnoreExport) == "table" then
-            self:SetIgnoreExportIndexes(options.IgnoreExport)
-        end
-        if type(options.UseCustomStateAsPrimary) == "boolean" then
-            self.UseCustomStateAsPrimary = options.UseCustomStateAsPrimary
-        end
-        if type(options.ConfigVersion) == "number" then
-            self.ConfigVersion = options.ConfigVersion
-        end
         if type(options.AutoSaveDebounce) == "number" and options.AutoSaveDebounce >= 0 then
             self.AutoSaveDebounce = options.AutoSaveDebounce
         end
@@ -753,102 +673,63 @@ local SaveManager = {} do
         end
     end
 
-    -- Export ignore
-    function SaveManager:SetIgnoreExportIndexes(list)
-        for _, key in list do
-            self.IgnoreExport[key] = true
-        end
-    end
-
     -- Serialize
-    function SaveManager:SerializeCurrentState(name, context)
-        local data = self.UseCustomStateAsPrimary and {} or { objects = {} }
+    function SaveManager:SerializeCurrentState()
         local lib = self.Library
         if not lib then return false, "library not set" end
 
-        if not self.UseCustomStateAsPrimary then
-            for idx, option in lib.Options do
-                local optionType = option.type or option.Type
-                if not self.Parser[optionType] then continue end
-                if self.Ignore[idx] then continue end
-                if name ~= "autosave" and self.IgnoreExport[idx] then continue end
-                table.insert(data.objects, self.Parser[optionType].Save(idx, option))
+        local data = { objects = {} }
+
+        for idx, option in lib.Options do
+            local optionType = option.Type
+            if not self.Parser[optionType] or self.Ignore[idx] then continue end
+            table.insert(data.objects, self.Parser[optionType].Save(idx, option))
+        end
+
+        for idx, toggle in lib.Toggles do
+            if self.Ignore[idx] then continue end
+            table.insert(data.objects, self.Parser.Toggle.Save(idx, toggle))
+        end
+
+        table.sort(data.objects, function(a, b)
+            local aIdx, bIdx = tostring(a.idx), tostring(b.idx)
+            if aIdx ~= bIdx then
+                return aIdx < bIdx
             end
-
-            for idx, toggle in lib.Toggles do
-                if self.Ignore[idx] then continue end
-                if name ~= "autosave" and self.IgnoreExport[idx] then continue end
-                table.insert(data.objects, self.Parser.Toggle.Save(idx, toggle))
-            end
-
-            table.sort(data.objects, function(a, b)
-                local aIdx, bIdx = tostring(a.idx), tostring(b.idx)
-                if aIdx ~= bIdx then
-                    return aIdx < bIdx
-                end
-                return tostring(a.type) < tostring(b.type)
-            end)
-        end
-
-        local payloadContext = context or (name == "export" and "export" or "serialize")
-        local ok, custom = self:GetCustomSavePayload(payloadContext, name)
-        if not ok then
-            return false, "custom save failed: " .. tostring(custom)
-        end
-        if custom then data.custom = custom end
-
-        if type(self.ConfigVersion) == "number" then
-            data.Version = self.ConfigVersion
-        end
+            return tostring(a.type) < tostring(b.type)
+        end)
 
         return true, data
     end
 
     -- Apply decoded
-    function SaveManager:ApplyDecodedConfig(decoded, controlScope, configName)
-        if type(decoded) ~= "table" then
+    function SaveManager:ApplyDecodedConfig(decoded, controlScope)
+        if type(decoded) ~= "table" or type(decoded.objects) ~= "table" then
             return false, "decode error"
         end
 
-        if not self.UseCustomStateAsPrimary and type(decoded.objects) == "table" then
-            local lib = self.Library
-            if not (lib and lib.Options and lib.Toggles) then
-                return false, "library not set"
-            end
-
-            for _, option in decoded.objects do
-                local optionType = option and option.type
-                if not optionType then continue end
-                if not self.Parser[optionType] then continue end
-                if self.Ignore[option.idx] then continue end
-                local object = if optionType == "Toggle" then lib.Toggles[option.idx] else lib.Options[option.idx]
-                if object then
-                    self:RunAsync(controlScope or "LoadControl", self.Parser[optionType].Load, option.idx, option)
-                else
-                    self:QueuePendingLoad(option)
-                end
-            end
+        local lib = self.Library
+        if not (lib and not lib.Unloaded and lib.Options and lib.Toggles) then
+            return false, "library not set"
         end
 
-        local customPayload = decoded.custom
-        if self.UseCustomStateAsPrimary and type(customPayload) ~= "table" then
-            return false, "invalid custom config"
-        end
+        self._loadGeneration += 1
+        local loadGen = self._loadGeneration
+        self:ClearPendingLoads()
 
-        if self.CustomValidate and customPayload then
-            local ok, valid, err = pcall(self.CustomValidate, customPayload)
-            if not ok then
-                return false, "custom config validation failed: " .. tostring(valid)
-            end
-            if valid == false then
-                return false, err or "invalid custom config"
-            end
-        end
-
-        if self.CustomLoad and customPayload then
-            self:RunAsync("LoadCustomLoad", self.CustomLoad, customPayload)
-            if configName then
-                self:DebugLog("Load", "Custom payload applied for %s", tostring(configName))
+        for _, option in decoded.objects do
+            local optionType = option and option.type
+            local parser = optionType and self.Parser[optionType]
+            if not parser or self.Ignore[option.idx] then continue end
+            local object = if optionType == "Toggle" then lib.Toggles[option.idx] else lib.Options[option.idx]
+            if object then
+                self:RunAsync(controlScope or "LoadControl", function()
+                    if self._loadGeneration == loadGen and self.Library == lib and not lib.Unloaded then
+                        parser.Load(option.idx, option)
+                    end
+                end)
+            else
+                self:QueuePendingLoad(option)
             end
         end
 
@@ -861,7 +742,7 @@ local SaveManager = {} do
     }
 
     local function validateConfigName(name, allowInternal)
-        if type(name) ~= "string" or name == "" then
+        if type(name) ~= "string" or trim(name) == "" then
             return false, "no config file is selected"
         end
         if not name:match("^[%w _%-]+$") then
@@ -879,19 +760,19 @@ local SaveManager = {} do
         if not validName then
             return false, nameErr
         end
-        local fullPath = self:GetSettingsPath(true) .. "/" .. name .. ".json"
+        local fullPath = self:GetConfigPath(name, true)
 
-        local stateOk, data = self:SerializeCurrentState(name, "save")
+        local stateOk, data = self:SerializeCurrentState()
         if not stateOk then
             return false, data
         end
 
-        local success, encoded = pcall(HttpService.JSONEncode, HttpService, data)
+        local success, encoded, encodeErr = encodeJsonText(data)
         if not success then
-            return false, "failed to encode data"
+            return false, "failed to encode data: " .. tostring(encodeErr)
         end
 
-        if self._lastSavedJson[fullPath] == encoded and isfile(fullPath) then
+        if self._lastSavedJson[fullPath] == encoded and safeIsFile(fullPath) then
             if not silent then
                 self.CurrentConfig = name
             end
@@ -900,7 +781,7 @@ local SaveManager = {} do
 
         local successWrite, err = writeJsonFileVerified(fullPath, encoded)
         if not successWrite then
-            return false, "failed to write file: " .. tostring(err)
+            return false, err
         end
 
         self._lastSavedJson[fullPath] = encoded
@@ -915,11 +796,11 @@ local SaveManager = {} do
 
     -- Import
     function SaveManager:LoadConfigData(rawText)
-        if type(rawText) ~= "string" or rawText:gsub("%s+", "") == "" then
+        if type(rawText) ~= "string" or trim(rawText) == "" then
             return false, "empty config text"
         end
 
-        rawText = rawText:match("^%s*(.-)%s*$")
+        rawText = trim(rawText)
 
         if rawText:match("^https?://") then
             local resolvedUrl = rawText
@@ -928,20 +809,17 @@ local SaveManager = {} do
                 resolvedUrl = "https://pastebin.com/raw/" .. pastebinId
             end
 
-            local okFetch, fetched = pcall(function()
-                return game:HttpGet(resolvedUrl)
-            end)
-
+            local okFetch, fetched = pcall(game.HttpGet, game, resolvedUrl)
             if not okFetch or type(fetched) ~= "string" or fetched == "" then
-                return false, "failed to fetch config url"
+                return false, "failed to fetch config url" .. (not okFetch and (": " .. tostring(fetched)) or "")
             end
 
             rawText = fetched
         end
 
-        local success, decoded = decodeJsonText(rawText)
+        local success, decoded, decodeErr = decodeJsonText(rawText)
         if not success then
-            return false, "invalid config json"
+            return false, "invalid config json: " .. tostring(decodeErr)
         end
 
         return self:ApplyDecodedConfig(decoded, "ImportControl")
@@ -949,18 +827,18 @@ local SaveManager = {} do
 
     -- Export
     function SaveManager:ExportToClipboard()
-        if typeof(setclipboard) ~= "function" then
+        if type(setclipboard) ~= "function" then
             return false, "clipboard unavailable"
         end
 
-        local success, data = self:SerializeCurrentState("export")
+        local success, data = self:SerializeCurrentState()
         if not success then
             return false, data
         end
 
-        local encodedSuccess, encoded = pcall(HttpService.JSONEncode, HttpService, data)
+        local encodedSuccess, encoded, encodeErr = encodeJsonText(data)
         if not encodedSuccess then
-            return false, "failed to encode config"
+            return false, "failed to encode config: " .. tostring(encodeErr)
         end
 
         local clipboardSuccess, clipboardErr = pcall(setclipboard, encoded)
@@ -977,10 +855,11 @@ local SaveManager = {} do
         if not validName then
             return false, nameErr
         end
-        local file = self:GetSettingsPath(true) .. "/" .. name .. ".json"
+        local file = self:GetConfigPath(name, true)
+        self._lastSavedJson[file] = nil
 
         local success, decoded, recoveredFromBackup, loadErr = readAndDecodeJsonWithBackup(file)
-        if not success or type(decoded) ~= "table" then
+        if not success then
             return false, loadErr or "invalid file"
         end
 
@@ -991,7 +870,7 @@ local SaveManager = {} do
         end
         self:DebugLog("Load", "Loading config %s", tostring(name))
 
-        local applied, applyErr = self:ApplyDecodedConfig(decoded, "LoadControl", name)
+        local applied, applyErr = self:ApplyDecodedConfig(decoded, "LoadControl")
         if not applied then
             self.CurrentConfig = previousConfig
             return false, applyErr or "invalid config"
@@ -1009,21 +888,24 @@ local SaveManager = {} do
             return false, nameErr
         end
 
-        local file = self:GetSettingsPath(true) .. "/" .. name .. ".json"
+        local file = self:GetConfigPath(name, true)
         local bakFile = file .. ".bak"
 
-        if not isfile(file) and not isfile(bakFile) then return false, "invalid file" end
+        if not safeIsFile(file) and not safeIsFile(bakFile) then
+            return false, "invalid file"
+        end
 
         local success, err = safeDeleteFile(file)
         if not success then return false, "delete file error: " .. tostring(err) end
-        safeDeleteFile(bakFile)
+        local bakSuccess, bakErr = safeDeleteFile(bakFile)
+        if not bakSuccess then
+            self:DebugLog("FS", "Failed to delete backup %s: %s", tostring(bakFile), tostring(bakErr))
+        end
         self._lastSavedJson[file] = nil
 
         if self:GetAutoloadConfig() == name then
             self:DeleteAutoLoadConfig()
-            if self.AutoloadConfigLabel then
-                self.AutoloadConfigLabel:SetVisible(false)
-            end
+            self:UpdateAutoloadLabel("")
         end
 
         return true
@@ -1031,48 +913,32 @@ local SaveManager = {} do
 
     -- Config list
     function SaveManager:RefreshConfigList()
-        local success, data = pcall(function()
-            local list = listfiles(self:GetSettingsPath(true))
-            local out = {}
-            if typeof(list) ~= "table" then list = {} end
-
-            for i = 1, #list do
-                local file = list[i]
-                local name = type(file) == "string"
-                    and not file:match("%.tmp$")
-                    and not file:match("%.bak$")
-                    and file:match("([^/\\]+)%.json$")
-                if name and not InternalConfigFiles[name] then
-                    table.insert(out, name)
-                end
-            end
-
-            table.sort(out)
-            return out
-        end)
-
-        if not success then
-            warn("Failed to Load Config List: " .. tostring(data))
+        local ok, list, err = safeListFiles(self:GetSettingsPath(true))
+        if not ok then
+            warn("Failed to Load Config List: " .. tostring(err))
             return {}
         end
 
-        return data
+        local out = {}
+        for i = 1, #list do
+            local file = list[i]
+            local name = type(file) == "string" and file:match("([^/\\]+)%.json$")
+            if name and not InternalConfigFiles[name] then
+                table.insert(out, name)
+            end
+        end
+
+        table.sort(out)
+        return out
     end
 
     -- Autoload read
     function SaveManager:GetAutoloadConfig()
-        local autoLoadPath = self:GetSettingsPath(true) .. "/autoload.txt"
-
-        if isfile(autoLoadPath) then
-            local successRead, name = safeReadFile(autoLoadPath)
-            if not successRead then
-                return ""
-            end
-            name = (name:match("^%s*(.-)%s*$") or "")
-            return if name == "" or name == "none" then "" else name
+        local successRead, name = safeReadFile(self:GetAutoloadPath(true))
+        if not successRead then
+            return ""
         end
-
-        return ""
+        return trim(name)
     end
 
     -- Autoload save
@@ -1082,45 +948,34 @@ local SaveManager = {} do
             return false, nameErr
         end
 
-        -- Avoid competing sources.
         local lib = self.Library
-        if not preserveAutoSave and lib and lib.Toggles.SaveManager_AutoSave and lib.Toggles.SaveManager_AutoSave.Value then
+        if not preserveAutoSave and isAutoSaveEnabled(self) then
             lib.Toggles.SaveManager_AutoSave:SetValue(false)
         end
 
-        local autoLoadPath = self:GetSettingsPath(true) .. "/autoload.txt"
-
-        local success, err = safeWriteFile(autoLoadPath, name)
+        local success, err = safeWriteFile(self:GetAutoloadPath(true), name)
         if not success then return false, "write file error: " .. tostring(err) end
 
-        -- Manual autoload
-        if name ~= "none" then
+        if not preserveAutoSave then
             self.ManualAutoload = name
             self:SaveAutoSaveMetadata()
         end
 
-        return true, ""
+        return true
     end
 
     -- Autoload clear
-    function SaveManager:DeleteAutoLoadConfig()
-        local path = self:GetSettingsPath(true) .. "/autoload.txt"
-
-        -- Sync file state.
-        if isfile(path) then
-            local success, err = safeDeleteFile(path)
-            if not success then return false, err end
-        end
+    function SaveManager:DeleteAutoLoadConfig(skipMetadataSave)
+        local success, err = safeDeleteFile(self:GetAutoloadPath(true))
+        if not success then return false, err end
 
         self.ManualAutoload = nil
-        local autoSaveEnabled = self.Library
-            and self.Library.Toggles
-            and self.Library.Toggles.SaveManager_AutoSave
-            and self.Library.Toggles.SaveManager_AutoSave.Value == true
-        if not autoSaveEnabled then
+        if not isAutoSaveEnabled(self) then
             self.CurrentConfig = nil
         end
-        self:SaveAutoSaveMetadata()
+        if not skipMetadataSave then
+            self:SaveAutoSaveMetadata()
+        end
 
         return true
     end
@@ -1128,7 +983,8 @@ local SaveManager = {} do
     -- Autoload label
     function SaveManager:UpdateAutoloadLabel(name)
         if not self.AutoloadConfigLabel then return end
-        local text = (name == nil or name == "" or name == "none") and "" or ("Autoload: " .. tostring(name))
+        local trimmed = trim(name)
+        local text = trimmed == "" and "" or ("Autoload: " .. trimmed)
         self.AutoloadConfigLabel:SetText(text)
         self.AutoloadConfigLabel:SetVisible(text ~= "")
     end
@@ -1154,7 +1010,7 @@ local SaveManager = {} do
             self:DebugLog("AutoSave", "Enabled autosave policy")
         else
             self:CancelAutoSaveTimer()
-            local deleteSuccess, deleteErr = self:DeleteAutoLoadConfig()
+            local deleteSuccess, deleteErr = self:DeleteAutoLoadConfig(true)
             if not deleteSuccess then
                 return false, deleteErr
             end
@@ -1174,23 +1030,22 @@ local SaveManager = {} do
             return
         end
 
+        self._loadGeneration += 1
+        self:ClearPendingLoads()
+
         for idx, toggle in lib.Toggles do
             if self.Ignore[idx] then continue end
-            local defaultVal = toggle.InitialValue
-            if defaultVal == nil then defaultVal = toggle.Default end
-            if defaultVal ~= nil then
-                toggle:SetValue(defaultVal)
+            if toggle.Default ~= nil then
+                toggle:SetValue(toggle.Default)
             end
         end
 
         for idx, option in lib.Options do
             if self.Ignore[idx] then continue end
-            local defaultVal = option.InitialValue
-            if defaultVal == nil then defaultVal = option.Default end
+            local defaultVal = option.Default
             if defaultVal ~= nil then
                 if option.Type == "Dropdown" then
                     if type(defaultVal) == "table" and not option.Multi then
-                        -- First default entry
                         local firstIndex = defaultVal[1]
                         if firstIndex and option.Values and option.Values[firstIndex] then
                             option:SetValue(option.Values[firstIndex])
@@ -1244,11 +1099,6 @@ local SaveManager = {} do
         })
         tab:AddButton("Create", function()
             local name = self.Library.Options.SaveManager_ConfigName.Value
-
-            if name:gsub(" ", "") == "" then
-                warn("Invalid Config Name (Empty)")
-                return
-            end
 
             local success, err = self:Save(name)
             if not success then
@@ -1339,20 +1189,15 @@ local SaveManager = {} do
             end
         end)
 
+        self:SetIgnoreIndexes({ "SaveManager_ConfigList", "SaveManager_ConfigName", "SaveManager_AutoSave", "Config_Paste_Box" })
         self:LoadAutoSaveMetadata()
         self:Initialize()
-        self:SetIgnoreIndexes({ "SaveManager_ConfigList", "SaveManager_ConfigName", "SaveManager_AutoSave", "Config_Paste_Box" })
-    end
-
-    -- Config alias
-    function SaveManager:BuildConfigSection(tab)
-        return self:BuildManagedConfigSection(tab)
     end
 
     -- Autosave cancel
     function SaveManager:CancelAutoSaveTimer(clearDirty)
         if self._autoSaveTimer then
-            pcall(task.cancel, self._autoSaveTimer)
+            cancelThread(self._autoSaveTimer)
             self._autoSaveTimer = nil
         end
         if clearDirty ~= false then
@@ -1362,10 +1207,9 @@ local SaveManager = {} do
 
     -- Autosave flush
     function SaveManager:FlushAutoSave()
-        local toggle = self.Library and self.Library.Toggles and self.Library.Toggles.SaveManager_AutoSave
         self._autoSaveTimer = nil
 
-        if self.LoadingMetadata or not self.AutoSaveDirty or not (toggle and toggle.Value) then
+        if self.LoadingMetadata or not self.AutoSaveDirty or not isAutoSaveEnabled(self) then
             return false
         end
 
@@ -1382,8 +1226,7 @@ local SaveManager = {} do
 
     -- Autosave schedule
     function SaveManager:ScheduleAutoSave()
-        local toggle = self.Library and self.Library.Toggles and self.Library.Toggles.SaveManager_AutoSave
-        if self.LoadingMetadata or not (toggle and toggle.Value) then
+        if self.LoadingMetadata or not isAutoSaveEnabled(self) then
             return
         end
 
@@ -1411,46 +1254,68 @@ local SaveManager = {} do
         end
         self.Initialized = true
 
-        if self._objectChangedConnection then
-            self._objectChangedConnection:Disconnect()
-            self._objectChangedConnection = nil
-        end
-
         self._objectChangedConnection = lib.OnObjectChanged.Event:Connect(function(idx)
             if idx ~= nil and self.Ignore[idx] then
                 return
             end
 
-            local toggle = lib.Toggles and lib.Toggles.SaveManager_AutoSave
-            if not self.LoadingMetadata and toggle and toggle.Value then
+            if not self.LoadingMetadata and isAutoSaveEnabled(self) then
                 self:MarkAutoSaveDirty()
             end
         end)
+
+        if type(lib.OnUnload) == "function" then
+            self._unloadConnection = lib:OnUnload(function()
+                self:Destroy()
+            end)
+        end
 
         return true
     end
 
     -- Destroy
     function SaveManager:Destroy()
+        if self._destroying then return end
+        self._destroying = true
+
         if self.AutoSaveDirty then
-            pcall(self.FlushAutoSave, self)
+            local ok, err = self:FlushAutoSave()
+            if ok == false and err ~= nil then
+                self:DebugLog("AutoSave", "FlushAutoSave during destroy failed: %s", tostring(err))
+            end
         end
 
+        self._loadGeneration += 1
         self:CancelAutoSaveTimer()
-
-        if self.PendingLoadWorker then
-            pcall(task.cancel, self.PendingLoadWorker)
-            self.PendingLoadWorker = nil
-        end
+        self:ClearPendingLoads()
 
         if self._objectChangedConnection then
             self._objectChangedConnection:Disconnect()
             self._objectChangedConnection = nil
         end
+        if self._unloadConnection then
+            self._unloadConnection:Disconnect()
+            self._unloadConnection = nil
+        end
 
-        table.clear(self.PendingLoads)
+        table.clear(self._lastSavedJson)
+        self._lastMetaJson = nil
+        self._foldersReady = false
+        self.CurrentConfig = nil
+        self.ManualAutoload = nil
+        self.AutoloadConfigLabel = nil
+        self.Library = nil
         self.Initialized = false
         self.LoadingMetadata = false
+        self._destroying = nil
+
+        local env = getgenv and getgenv() or _G
+        if env.MidgardSaveManager == self then
+            env.MidgardSaveManager = nil
+        end
+        if env.SaveManager == self then
+            env.SaveManager = nil
+        end
     end
 
     -- Metadata save
@@ -1461,7 +1326,7 @@ local SaveManager = {} do
         if not (lib and lib.Toggles) then return end
 
         local path = self:GetAutoSaveMetadataPath(true)
-        local autoSaveEnabled = lib.Toggles.SaveManager_AutoSave and lib.Toggles.SaveManager_AutoSave.Value == true
+        local autoSaveEnabled = isAutoSaveEnabled(self)
         local manualAutoload = self.ManualAutoload
         if autoSaveEnabled and manualAutoload == self.CurrentConfig then
             manualAutoload = nil
@@ -1472,15 +1337,15 @@ local SaveManager = {} do
             CurrentConfig = self.CurrentConfig,
             ManualAutoload = manualAutoload or nil,
         }
-        local encodedSuccess, encoded = pcall(HttpService.JSONEncode, HttpService, data)
-        if not encodedSuccess then return false, "failed to encode autosave metadata" end
+        local encodedSuccess, encoded, encodeErr = encodeJsonText(data)
+        if not encodedSuccess then return false, "failed to encode autosave metadata: " .. tostring(encodeErr) end
 
-        if self._lastMetaJson == encoded and isfile(path) then
+        if self._lastMetaJson == encoded and safeIsFile(path) then
             return true
         end
 
         local writeSuccess, writeErr = writeJsonFileVerified(path, encoded)
-        if not writeSuccess then return false, "failed to write autosave metadata: " .. tostring(writeErr) end
+        if not writeSuccess then return false, writeErr end
 
         self._lastMetaJson = encoded
         return true
@@ -1494,62 +1359,64 @@ local SaveManager = {} do
 
         local path = self:GetAutoSaveMetadataPath(true)
 
-        if not isfile(path) and not isfile(path .. ".bak") then
+        if not safeIsFile(path) and not safeIsFile(path .. ".bak") then
             return true
         end
 
         self.LoadingMetadata = true
-        local decodeOk, decoded, recoveredFromBackup, metaErr = readAndDecodeJsonWithBackup(path)
-        if not decodeOk or type(decoded) ~= "table" then
-            warn("Failed to Load Autosave Metadata: " .. tostring(metaErr or "invalid autosave metadata"))
-            self.ManualAutoload = nil
-            self.CurrentConfig = nil
-            self._lastMetaJson = nil
-            safeDeleteFile(path)
-            safeDeleteFile(path .. ".bak")
-            self.LoadingMetadata = false
-            return false, metaErr or "invalid autosave metadata"
-        end
-        if recoveredFromBackup then
-            self:DebugLog("Metadata", "Recovered autosave metadata from backup")
-        end
-
-        self:DebugLog("Metadata", "Loading autosave metadata")
-
-        -- Normalize old metadata.
-        self.ManualAutoload = (decoded.ManualAutoload ~= "" and decoded.ManualAutoload) or nil
-        if decoded.Enabled == true and self.ManualAutoload == decoded.CurrentConfig then
-            self.ManualAutoload = nil
-        end
-
-        -- Load priority
-        local configToLoad = self.ManualAutoload or ((decoded.Enabled == true) and decoded.CurrentConfig or nil)
-        if configToLoad and configToLoad ~= "" then
-            self.CurrentConfig = configToLoad
-            local loaded, loadErr = self:Load(self.CurrentConfig, true)
-            if not loaded then
-                warn("Failed to Restore Config: " .. tostring(loadErr))
-                if self.ManualAutoload == configToLoad then
-                    self.ManualAutoload = nil
-                end
+        local ok, result, errMsg = pcall(function()
+            local decodeOk, decoded, recoveredFromBackup, metaErr = readAndDecodeJsonWithBackup(path)
+            if not decodeOk then
+                warn("Failed to Load Autosave Metadata: " .. tostring(metaErr or "invalid autosave metadata"))
+                self.ManualAutoload = nil
                 self.CurrentConfig = nil
-                decoded.Enabled = false
+                self._lastMetaJson = nil
                 safeDeleteFile(path)
+                safeDeleteFile(path .. ".bak")
+                return false, metaErr or "invalid autosave metadata"
             end
-        end
+            if recoveredFromBackup then
+                self:DebugLog("Metadata", "Recovered autosave metadata from backup")
+            end
 
-        local lib = self.Library
-        if decoded.Enabled ~= nil and lib and lib.Toggles and lib.Toggles.SaveManager_AutoSave then
-            lib.Toggles.SaveManager_AutoSave:SetValue(decoded.Enabled)
-        end
+            self:DebugLog("Metadata", "Loading autosave metadata")
 
-        self:DebugLog("Metadata", "Autosave metadata applied")
+            self.ManualAutoload = (decoded.ManualAutoload ~= "" and decoded.ManualAutoload) or nil
+            if decoded.Enabled == true and self.ManualAutoload == decoded.CurrentConfig then
+                self.ManualAutoload = nil
+            end
 
-        -- Label sync
-        self:UpdateAutoloadLabel(self.ManualAutoload or (decoded.Enabled and self.CurrentConfig) or nil)
+            local configToLoad = self.ManualAutoload or ((decoded.Enabled == true) and decoded.CurrentConfig or nil)
+            if configToLoad and configToLoad ~= "" then
+                self.CurrentConfig = configToLoad
+                local loaded, loadErr = self:Load(self.CurrentConfig, true)
+                if not loaded then
+                    warn("Failed to Restore Config: " .. tostring(loadErr))
+                    if self.ManualAutoload == configToLoad then
+                        self.ManualAutoload = nil
+                    end
+                    self.CurrentConfig = nil
+                    decoded.Enabled = false
+                    safeDeleteFile(path)
+                end
+            end
 
+            local lib = self.Library
+            if decoded.Enabled ~= nil and lib and lib.Toggles and lib.Toggles.SaveManager_AutoSave then
+                lib.Toggles.SaveManager_AutoSave:SetValue(decoded.Enabled)
+            end
+
+            self:DebugLog("Metadata", "Autosave metadata applied")
+            self:UpdateAutoloadLabel(self.ManualAutoload or (decoded.Enabled and self.CurrentConfig) or nil)
+            return true
+        end)
         self.LoadingMetadata = false
-        return true
+
+        if not ok then
+            warn("Failed to Load Autosave Metadata: " .. tostring(result))
+            return false, tostring(result)
+        end
+        return result, errMsg
     end
 
 end
