@@ -3316,7 +3316,9 @@ function Library:Unload()
     local env = getgenv()
     if env.MidgardSaveManager then env.MidgardSaveManager = nil end
     if env.MidgardLibrary == Library then env.MidgardLibrary = nil end
-    if env.Midgard_Running then env.Midgard_Running = false end
+    if type(env.Midgard_Runtime) == "table" and env.Midgard_Runtime.Library == Library then
+        env.Midgard_Runtime = nil
+    end
 
     table.clear(Library.Registry)
     table.clear(Library.Corners)
