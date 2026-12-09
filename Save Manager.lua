@@ -1089,6 +1089,12 @@ local SaveManager = {} do
     function SaveManager:BuildManagedConfigSection(tab, options)
         assert(self.Library, "Must set SaveManager.Library")
 
+        local function notify(message, duration)
+            if self.Library and type(self.Library.Notify) == "function" then
+                self.Library:Notify(message, duration or 3)
+            end
+        end
+
         local function refreshConfigDropdown()
             self.Library.Options.SaveManager_ConfigList:SetValues(self:RefreshConfigList())
             self.Library.Options.SaveManager_ConfigList:SetValue(nil)
@@ -1097,7 +1103,9 @@ local SaveManager = {} do
         tab:AddToggle("SaveManager_AutoSave", { Text = "Save Configuration", Default = false }):OnChanged(function()
             local success, err = self:ApplyAutoSavePolicy(self.Library.Toggles.SaveManager_AutoSave.Value)
             if not success then
-                warn("Failed to Update Autosave: " .. tostring(err))
+                local message = "Failed to Update Autosave: " .. tostring(err)
+                warn(message)
+                notify(message)
             end
         end)
 
@@ -1113,13 +1121,17 @@ local SaveManager = {} do
 
             local success, err = self:Save(name)
             if not success then
-                warn("Failed to Create Config: " .. tostring(err))
+                local message = "Failed to Create Config: " .. tostring(err)
+                warn(message)
+                notify(message)
                 return
             end
 
             refreshConfigDropdown()
+            notify("Config Created: " .. tostring(name), 2)
         end):AddButton("Reset", function()
             self:ResetConfig()
+            notify("Config Reset", 2)
         end)
 
         tab:AddDivider()
@@ -1130,18 +1142,25 @@ local SaveManager = {} do
 
             local success, err = self:Load(name)
             if not success then
-                warn("Failed to Load Config: " .. tostring(err))
+                local message = "Failed to Load Config: " .. tostring(err)
+                warn(message)
+                notify(message)
                 return
             end
 
+            notify("Config Loaded: " .. tostring(name), 2)
         end):AddButton("Overwrite", function()
             local name = self.Library.Options.SaveManager_ConfigList.Value
 
             local success, err = self:Save(name)
             if not success then
-                warn("Failed to Overwrite Config: " .. tostring(err))
+                local message = "Failed to Overwrite Config: " .. tostring(err)
+                warn(message)
+                notify(message)
                 return
             end
+
+            notify("Config Overwritten: " .. tostring(name), 2)
         end)
 
         tab:AddButton("Refresh", refreshConfigDropdown):AddButton("Delete", function()
@@ -1149,11 +1168,14 @@ local SaveManager = {} do
 
             local success, err = self:Delete(name)
             if not success then
-                warn("Failed to Delete Config: " .. tostring(err))
+                local message = "Failed to Delete Config: " .. tostring(err)
+                warn(message)
+                notify(message)
                 return
             end
 
             refreshConfigDropdown()
+            notify("Config Deleted: " .. tostring(name), 2)
         end)
 
         tab:AddButton("Set Autoload", function()
@@ -1161,19 +1183,25 @@ local SaveManager = {} do
 
             local success, err = self:SaveAutoloadConfig(name)
             if not success then
-                warn("Failed to Set Autoload Config: " .. tostring(err))
+                local message = "Failed to Set Autoload Config: " .. tostring(err)
+                warn(message)
+                notify(message)
                 return
             end
 
             self:UpdateAutoloadLabel(name)
+            notify("Autoload Set: " .. tostring(name), 2)
         end):AddButton("Reset Autoload", function()
             local success, err = self:DeleteAutoloadConfig()
             if not success then
-                warn("Failed to Reset Autoload Config: " .. tostring(err))
+                local message = "Failed to Reset Autoload Config: " .. tostring(err)
+                warn(message)
+                notify(message)
                 return
             end
 
             self:UpdateAutoloadLabel("")
+            notify("Autoload Reset", 2)
         end)
 
         self.AutoloadConfigLabel = tab:AddLabel("", false, true)
@@ -1189,15 +1217,23 @@ local SaveManager = {} do
             local text = self.Library.Options.SaveManager_ConfigPaste and self.Library.Options.SaveManager_ConfigPaste.Value or ""
             local success, err = self:LoadConfigData(text)
             if not success then
-                warn("Failed to Import Config: " .. tostring(err))
+                local message = "Failed to Import Config: " .. tostring(err)
+                warn(message)
+                notify(message)
                 return
             end
+
+            notify("Config Imported", 2)
         end):AddButton("Export", function()
             local success, err = self:ExportToClipboard()
             if not success then
-                warn("Failed to Export Config: " .. tostring(err))
+                local message = "Failed to Export Config: " .. tostring(err)
+                warn(message)
+                notify(message)
                 return
             end
+
+            notify("Config Exported", 2)
         end)
 
         self:SetIgnoreIndexes({ "SaveManager_ConfigList", "SaveManager_ConfigName", "SaveManager_AutoSave", "SaveManager_ConfigPaste" })
