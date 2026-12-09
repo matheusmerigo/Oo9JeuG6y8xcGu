@@ -2,7 +2,7 @@
 local cloneref = (cloneref or clonereference or function(instance: any)
     return instance
 end)
-local clonefunction = (clonefunction or copyfunction or function(func)
+local cloneFn = (clonefunction or copyfunction or function(func)
     return func
 end)
 
@@ -11,13 +11,13 @@ local Players: Players = cloneref(game:GetService("Players"))
 local unpackFn = table.unpack or unpack
 
 local RawFS = {
-    isfolder = type(isfolder) == "function" and clonefunction(isfolder) or nil,
-    isfile = type(isfile) == "function" and clonefunction(isfile) or nil,
-    listfiles = type(listfiles) == "function" and clonefunction(listfiles) or nil,
-    readfile = type(readfile) == "function" and clonefunction(readfile) or nil,
-    writefile = type(writefile) == "function" and clonefunction(writefile) or nil,
-    delfile = type(delfile) == "function" and clonefunction(delfile) or nil,
-    makefolder = type(makefolder) == "function" and clonefunction(makefolder) or nil,
+    isfolder = type(isfolder) == "function" and cloneFn(isfolder) or nil,
+    isfile = type(isfile) == "function" and cloneFn(isfile) or nil,
+    listfiles = type(listfiles) == "function" and cloneFn(listfiles) or nil,
+    readfile = type(readfile) == "function" and cloneFn(readfile) or nil,
+    writefile = type(writefile) == "function" and cloneFn(writefile) or nil,
+    delfile = type(delfile) == "function" and cloneFn(delfile) or nil,
+    makefolder = type(makefolder) == "function" and cloneFn(makefolder) or nil,
 }
 
 -- [State]
