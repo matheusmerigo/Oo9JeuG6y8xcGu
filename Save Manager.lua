@@ -1386,6 +1386,53 @@ local SaveManager = {} do
     end
 
     -- Metadata load
+    local function loadAutoSaveMetadataInternal(self, path)
+        local decodeOk, decoded, recoveredFromBackup, metaErr = FS.ReadJsonWithBackup(path)
+        if not decodeOk then
+            warn("Failed to Load Autosave Metadata: " .. tostring(metaErr or "invalid autosave metadata"))
+            self.ManualAutoload = nil
+            self.CurrentConfig = nil
+            self._lastMetaJson = nil
+            FS.DeleteFile(path)
+            FS.DeleteFile(path .. ".bak")
+            return false, metaErr or "invalid autosave metadata"
+        end
+        if recoveredFromBackup then
+            self:DebugLog("Metadata", "Recovered autosave metadata from backup")
+        end
+
+        self:DebugLog("Metadata", "Loading autosave metadata")
+
+        self.ManualAutoload = (decoded.ManualAutoload ~= "" and decoded.ManualAutoload) or nil
+        if decoded.Enabled == true and self.ManualAutoload == decoded.CurrentConfig then
+            self.ManualAutoload = nil
+        end
+
+        local configToLoad = self.ManualAutoload or ((decoded.Enabled == true) and decoded.CurrentConfig or nil)
+        if configToLoad and configToLoad ~= "" then
+            self.CurrentConfig = configToLoad
+            local loaded, loadErr = self:Load(self.CurrentConfig, true)
+            if not loaded then
+                warn("Failed to Restore Config: " .. tostring(loadErr))
+                if self.ManualAutoload == configToLoad then
+                    self.ManualAutoload = nil
+                end
+                self.CurrentConfig = nil
+                decoded.Enabled = false
+                FS.DeleteFile(path)
+            end
+        end
+
+        local library = self.Library
+        if decoded.Enabled ~= nil and library and library.Toggles and library.Toggles.SaveManager_AutoSave then
+            library.Toggles.SaveManager_AutoSave:SetValue(decoded.Enabled)
+        end
+
+        self:DebugLog("Metadata", "Autosave metadata applied")
+        self:UpdateAutoloadLabel(self.ManualAutoload or (decoded.Enabled and self.CurrentConfig) or nil)
+        return true
+    end
+
     function SaveManager:LoadAutoSaveMetadata()
         if self.LoadingMetadata then
             return false, "metadata already loading"
@@ -1398,52 +1445,7 @@ local SaveManager = {} do
         end
 
         self.LoadingMetadata = true
-        local ok, result, errMsg = pcall(function()
-            local decodeOk, decoded, recoveredFromBackup, metaErr = FS.ReadJsonWithBackup(path)
-            if not decodeOk then
-                warn("Failed to Load Autosave Metadata: " .. tostring(metaErr or "invalid autosave metadata"))
-                self.ManualAutoload = nil
-                self.CurrentConfig = nil
-                self._lastMetaJson = nil
-                FS.DeleteFile(path)
-                FS.DeleteFile(path .. ".bak")
-                return false, metaErr or "invalid autosave metadata"
-            end
-            if recoveredFromBackup then
-                self:DebugLog("Metadata", "Recovered autosave metadata from backup")
-            end
-
-            self:DebugLog("Metadata", "Loading autosave metadata")
-
-            self.ManualAutoload = (decoded.ManualAutoload ~= "" and decoded.ManualAutoload) or nil
-            if decoded.Enabled == true and self.ManualAutoload == decoded.CurrentConfig then
-                self.ManualAutoload = nil
-            end
-
-            local configToLoad = self.ManualAutoload or ((decoded.Enabled == true) and decoded.CurrentConfig or nil)
-            if configToLoad and configToLoad ~= "" then
-                self.CurrentConfig = configToLoad
-                local loaded, loadErr = self:Load(self.CurrentConfig, true)
-                if not loaded then
-                    warn("Failed to Restore Config: " .. tostring(loadErr))
-                    if self.ManualAutoload == configToLoad then
-                        self.ManualAutoload = nil
-                    end
-                    self.CurrentConfig = nil
-                    decoded.Enabled = false
-                    FS.DeleteFile(path)
-                end
-            end
-
-            local library = self.Library
-            if decoded.Enabled ~= nil and library and library.Toggles and library.Toggles.SaveManager_AutoSave then
-                library.Toggles.SaveManager_AutoSave:SetValue(decoded.Enabled)
-            end
-
-            self:DebugLog("Metadata", "Autosave metadata applied")
-            self:UpdateAutoloadLabel(self.ManualAutoload or (decoded.Enabled and self.CurrentConfig) or nil)
-            return true
-        end)
+        local ok, result, errMsg = pcall(loadAutoSaveMetadataInternal, self, path)
         self.LoadingMetadata = false
 
         if not ok then
