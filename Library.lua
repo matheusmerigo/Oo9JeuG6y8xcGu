@@ -137,7 +137,7 @@ local Library = {
     -- Weak Instance Caches
     Corners = setmetatable({}, { __mode = "k" }),
     Scales = setmetatable({}, { __mode = "k" }),
-    Registry = {},
+    Registry = setmetatable({}, { __mode = "k" }),
 
     -- Theme Scheme
     Scheme = {
@@ -167,9 +167,10 @@ if RunService:IsStudio() then
         Library.OriginalMinSize = Vector2.new(480, 360)
     end
 else
-    pcall(function()
-        Library.DevicePlatform = UserInputService:GetPlatform()
-    end)
+    local platformOk, platform = pcall(UserInputService.GetPlatform, UserInputService)
+    if platformOk then
+        Library.DevicePlatform = platform
+    end
     Library.IsMobile = (Library.DevicePlatform == Enum.Platform.Android or Library.DevicePlatform == Enum.Platform.IOS)
     Library.OriginalMinSize = Library.IsMobile and Vector2.new(480, 240) or Vector2.new(480, 360)
 end
@@ -1838,15 +1839,18 @@ function FeatureUtil.DisableSignalConnections(Signal)
         return
     end
 
-    pcall(function()
-        for _, connection in getConnectionsFn(Signal) do
-            if connection.Disable then
-                connection:Disable()
-            elseif connection.Disconnect then
-                connection:Disconnect()
-            end
+    local ok, connections = pcall(getConnectionsFn, Signal)
+    if not ok or type(connections) ~= "table" then
+        return
+    end
+
+    for _, connection in connections do
+        if connection.Disable then
+            pcall(connection.Disable, connection)
+        elseif connection.Disconnect then
+            pcall(connection.Disconnect, connection)
         end
-    end)
+    end
 end
 
 -- Anti-AFK cleanup
@@ -1903,19 +1907,21 @@ function Library:StopPauseBypass()
     FeatureUtil.StopUtilityState(Library.PauseBypassState)
 end
 
+local function disablePauseGui(gui)
+    gui.Enabled = false
+end
+
 -- Pause bypass apply
 function Library:ApplyPauseBypass()
     if Library.Unloaded then
         return
     end
 
-    pcall(function()
-        local pauseGui = CoreGui:FindFirstChild("RobloxNetworkPauseNotification")
-        if pauseGui then
-            pauseGui.Enabled = false
-        end
-        RunService:SetRobloxGuiFocused(false)
-    end)
+    local okGui, pauseGui = pcall(CoreGui.FindFirstChild, CoreGui, "RobloxNetworkPauseNotification")
+    if okGui and pauseGui then
+        pcall(disablePauseGui, pauseGui)
+    end
+    pcall(RunService.SetRobloxGuiFocused, RunService, false)
 end
 
 -- Pause bypass start
@@ -10516,9 +10522,7 @@ function Library:CreateWindow(WindowInfo)
         if #imageAssets > 0 then
             local isPreloadFinished = false
             Library:TaskSpawn(function()
-                pcall(function()
-                    ContentProvider:PreloadAsync(imageAssets)
-                end)
+                pcall(ContentProvider.PreloadAsync, ContentProvider, imageAssets)
                 isPreloadFinished = true
             end)
 
