@@ -22,7 +22,7 @@ local RawFS = {
 
 -- [State]
 local SaveManager = {} do
-    SaveManager.Folder = "MidgardLibSettings"
+    SaveManager.Folder = "Settings"
     SaveManager.Ignore = {}
     SaveManager.Library = nil
     SaveManager.CurrentConfig = nil
@@ -1095,6 +1095,12 @@ local SaveManager = {} do
             end
         end
 
+        local function notifyError(prefix, err)
+            local message = prefix .. tostring(err)
+            warn(message)
+            notify(message)
+        end
+
         local function refreshConfigDropdown()
             self.Library.Options.SaveManager_ConfigList:SetValues(self:RefreshConfigList())
             self.Library.Options.SaveManager_ConfigList:SetValue(nil)
@@ -1103,9 +1109,7 @@ local SaveManager = {} do
         tab:AddToggle("SaveManager_AutoSave", { Text = "Save Configuration", Default = false }):OnChanged(function()
             local success, err = self:ApplyAutoSavePolicy(self.Library.Toggles.SaveManager_AutoSave.Value)
             if not success then
-                local message = "Failed to Update Autosave: " .. tostring(err)
-                warn(message)
-                notify(message)
+                notifyError("Failed to Update Autosave: ", err)
             end
         end)
 
@@ -1121,9 +1125,7 @@ local SaveManager = {} do
 
             local success, err = self:Save(name)
             if not success then
-                local message = "Failed to Create Config: " .. tostring(err)
-                warn(message)
-                notify(message)
+                notifyError("Failed to Create Config: ", err)
                 return
             end
 
@@ -1142,9 +1144,7 @@ local SaveManager = {} do
 
             local success, err = self:Load(name)
             if not success then
-                local message = "Failed to Load Config: " .. tostring(err)
-                warn(message)
-                notify(message)
+                notifyError("Failed to Load Config: ", err)
                 return
             end
 
@@ -1154,9 +1154,7 @@ local SaveManager = {} do
 
             local success, err = self:Save(name)
             if not success then
-                local message = "Failed to Overwrite Config: " .. tostring(err)
-                warn(message)
-                notify(message)
+                notifyError("Failed to Overwrite Config: ", err)
                 return
             end
 
@@ -1168,9 +1166,7 @@ local SaveManager = {} do
 
             local success, err = self:Delete(name)
             if not success then
-                local message = "Failed to Delete Config: " .. tostring(err)
-                warn(message)
-                notify(message)
+                notifyError("Failed to Delete Config: ", err)
                 return
             end
 
@@ -1183,9 +1179,7 @@ local SaveManager = {} do
 
             local success, err = self:SaveAutoloadConfig(name)
             if not success then
-                local message = "Failed to Set Autoload Config: " .. tostring(err)
-                warn(message)
-                notify(message)
+                notifyError("Failed to Set Autoload Config: ", err)
                 return
             end
 
@@ -1194,9 +1188,7 @@ local SaveManager = {} do
         end):AddButton("Reset Autoload", function()
             local success, err = self:DeleteAutoloadConfig()
             if not success then
-                local message = "Failed to Reset Autoload Config: " .. tostring(err)
-                warn(message)
-                notify(message)
+                notifyError("Failed to Reset Autoload Config: ", err)
                 return
             end
 
@@ -1217,9 +1209,7 @@ local SaveManager = {} do
             local text = self.Library.Options.SaveManager_ConfigPaste and self.Library.Options.SaveManager_ConfigPaste.Value or ""
             local success, err = self:LoadConfigData(text)
             if not success then
-                local message = "Failed to Import Config: " .. tostring(err)
-                warn(message)
-                notify(message)
+                notifyError("Failed to Import Config: ", err)
                 return
             end
 
@@ -1227,9 +1217,7 @@ local SaveManager = {} do
         end):AddButton("Export", function()
             local success, err = self:ExportToClipboard()
             if not success then
-                local message = "Failed to Export Config: " .. tostring(err)
-                warn(message)
-                notify(message)
+                notifyError("Failed to Export Config: ", err)
                 return
             end
 
@@ -1359,9 +1347,6 @@ local SaveManager = {} do
         self._destroying = nil
 
         local env = getgenv and getgenv() or _G
-        if env.MidgardSaveManager == self then
-            env.MidgardSaveManager = nil
-        end
         if env.SaveManager == self then
             env.SaveManager = nil
         end
@@ -1472,6 +1457,5 @@ end
 
 -- [Global Registration]
 local env = getgenv and getgenv() or _G
-env.MidgardSaveManager = SaveManager
 env.SaveManager = SaveManager
 return SaveManager
