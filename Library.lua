@@ -10,7 +10,7 @@ local UserInputService: UserInputService = cloneref(game:GetService("UserInputSe
 local TextService: TextService = cloneref(game:GetService("TextService"))
 local Teams: Teams = cloneref(game:GetService("Teams"))
 local TweenService: TweenService = cloneref(game:GetService("TweenService"))
-local HttpService: HttpService = cloneref(game:GetService("HttpService"))
+local _HttpService: HttpService = cloneref(game:GetService("HttpService"))
 local ContentProvider: ContentProvider = cloneref(game:GetService("ContentProvider"))
 local UnpackFn = table.unpack or unpack
 local TextBoundsParams = Instance.new("GetTextBoundsParams")
@@ -19,7 +19,9 @@ TextBoundsParams.RichText = true
 local getgenv = getgenv or function()
     return shared
 end
-local protectgui = protectgui or (syn and syn.protect_gui) or function() end
+if type(protectgui) ~= "function" then
+    protectgui = (syn and syn.protect_gui) or function() end
+end
 local gethui = gethui or function()
     return CoreGui
 end
@@ -119,11 +121,12 @@ local Library = {
     Signals = {},
     UnloadSignals = {},
     OnObjectChanged = Instance.new("BindableEvent"),
+    Toggle = function() end :: any,
 
     -- Weak Instance Caches
-    Corners = setmetatable({}, { __mode = "k" }),
-    Scales = setmetatable({}, { __mode = "k" }),
-    Registry = setmetatable({}, { __mode = "k" }),
+    Corners = setmetatable({}, { __mode = "k" }) :: any,
+    Scales = setmetatable({}, { __mode = "k" }) :: any,
+    Registry = setmetatable({}, { __mode = "k" }) :: any,
 
     -- Theme Scheme
     Scheme = {
@@ -1178,6 +1181,10 @@ function Library:WarnThrottled(Key, Cooldown, ...)
     warn(...)
 end
 
+function Library:WarnAsyncThrottled(Key, ...)
+    Library:WarnThrottled("AsyncError:" .. tostring(Key), Library.AsyncErrorCooldown, ...)
+end
+
 function Library:RunProtectedAsync(Callback, PackedArgs, Scope)
     if type(Callback) ~= "function" then
         return false, "invalid callback"
@@ -2027,7 +2034,7 @@ end
 local BoundsCache, BoundsCount = {}, 0
 function Library:GetTextBounds(Text: string, Font: Font, Size: number, Width: number?): (number, number)
     local resolvedWidth = math.floor(Width or workspace.CurrentCamera.ViewportSize.X - 32)
-    local key = table.concat({ Font.Family, Font.Weight.Name, Font.Style.Name, Size, resolvedWidth, Text }, "|")
+    local key = table.concat({ Font.Family, Font.Weight.Name, Font.Style.Name, tostring(Size), tostring(resolvedWidth), Text }, "|")
     local hit = BoundsCache[key]
     if hit then
         return hit[1], hit[2]
@@ -2338,7 +2345,7 @@ function Library:CloseTransientElements()
 end
 
 function Library:ClearRegistries()
-    for _, registry in Library.Registries or {} do
+    for _, registry in pairs(Library.Registries) do
         if type(registry) == "table" then
             table.clear(registry)
         end
@@ -3004,7 +3011,7 @@ Library:GiveSignal(TooltipLabel:GetPropertyChangedSignal("AbsolutePosition"):Con
         (workspace.CurrentCamera.ViewportSize.X - TooltipLabel.AbsolutePosition.X - 8) / Library.DPIScale
     )
 
-    TooltipLabel.Size = UDim2.fromOffset(X + 8)
+    TooltipLabel.Size = UDim2.fromOffset(X + 8, 0)
 end))
 
 local CurrentHoverInstance
@@ -3047,7 +3054,6 @@ function Library:AddTooltip(InfoStr: string, DisabledInfoStr: string, HoverInsta
 
         TooltipLabel.Visible = false
         CurrentHoverInstance = nil
-    cachedCharacter, cachedHumanoid, cachedRootPart = nil, nil, nil
     end
 
     local function GiveSignal(Connection: RBXScriptConnection | RBXScriptSignal)
@@ -3068,7 +3074,6 @@ function Library:AddTooltip(InfoStr: string, DisabledInfoStr: string, HoverInsta
 
         TooltipLabel.Visible = false
         CurrentHoverInstance = nil
-    cachedCharacter, cachedHumanoid, cachedRootPart = nil, nil, nil
     end))
 
     function TooltipTable:Destroy()
@@ -3085,7 +3090,6 @@ function Library:AddTooltip(InfoStr: string, DisabledInfoStr: string, HoverInsta
             end
 
             CurrentHoverInstance = nil
-    cachedCharacter, cachedHumanoid, cachedRootPart = nil, nil, nil
         end
 
         Library:RemoveArrayItem(Tooltips, TooltipTable)
@@ -5733,6 +5737,8 @@ do
 
             Disabled = Info.Disabled,
             Visible = Info.Visible,
+            Destroyed = false,
+            RecalculateListSize = nil :: any,
 
             Type = "Dropdown",
         }
@@ -6723,7 +6729,7 @@ do
             Image.RectSize = RectSize
         end
 
-        function Image:SetScaleType(ScaleType: Enum.ScaleType)
+        function Image:SetScaleType(ScaleType: EnumItem)
             assert(
                 typeof(ScaleType) == "EnumItem" and ScaleType:IsA("ScaleType"),
                 "ScaleType must be a valid Enum.ScaleType."
@@ -7671,7 +7677,7 @@ function WindowBuilders.AttachTabBuilders(Window, Refs)
     local Tabs = Refs.Tabs
     local BottomTabs = Refs.BottomTabs
     local TabsPadding = Refs.TabsPadding
-    local DividerLine = Refs.DividerLine
+    local _DividerLine = Refs.DividerLine
     local Container = Refs.Container
 
     local function ParseTabArgs(DefaultName, ...)
@@ -8248,6 +8254,9 @@ function WindowBuilders.AttachTabBuilders(Window, Refs)
                 Container = GroupboxContainer,
 
                 Visible = true,
+                Destroyed = false,
+                SizeTween = nil :: Tween?,
+                _SuppressAutoResize = false,
                 Tab = Tab,
                 Window = Window,
                 DependencyBoxes = {},
@@ -8386,7 +8395,12 @@ function WindowBuilders.AttachTabBuilders(Window, Refs)
             local Tabbox = {
                 Name = Info.Name,
                 Visible = true,
+                Destroyed = false,
                 ActiveTab = nil,
+                SizeTween = nil :: Tween?,
+                _LastTargetH = nil :: number?,
+                _OnTargetHeightChanged = nil :: ((number, boolean) -> ())?,
+                _OnTweenSettled = nil :: (() -> ())?,
 
                 BoxHolder = BoxHolder,
                 Holder = TabboxHolder,
@@ -9194,6 +9208,7 @@ function WindowBuilders.AttachDialogBuilder(Window, Refs)
             Visible = DialogVisible,
             Destroyed = false,
             FooterButtons = FooterButtonsList,
+            RemoveFooterButton = nil :: any,
         }
 
         function Dialog:Resize()
