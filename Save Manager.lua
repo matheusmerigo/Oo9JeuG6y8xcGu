@@ -174,9 +174,9 @@ local SaveManager = {} do
         if FS.IsFile(path) then
             local prevOk, prevText = FS.ReadFile(path)
             if prevOk and prevText ~= "" and prevText ~= encodedJson then
-                local bakOk, bakErr = FS.WriteFile(path .. ".bak", prevText)
-                if not bakOk then
-                    SaveManager:DebugLog("FS", "Backup write failed for %s: %s", tostring(path), tostring(bakErr))
+                local backupOk, backupError = FS.WriteFile(path .. ".bak", prevText)
+                if not backupOk then
+                    SaveManager:DebugLog("FS", "Backup write failed for %s: %s", tostring(path), tostring(backupError))
                 end
             end
         end
@@ -208,16 +208,16 @@ local SaveManager = {} do
             readErr = decodeErr
         end
 
-        local bakPath = path .. ".bak"
-        local bakReadOk, bakText = FS.ReadFile(bakPath)
-        if bakReadOk then
-            local bakDecodeOk, bakDecoded = FS.DecodeJson(bakText)
-            if bakDecodeOk then
-                local restoreOk, restoreErr = FS.WriteFile(path, bakText)
+        local backupPath = path .. ".bak"
+        local backupReadOk, backupText = FS.ReadFile(backupPath)
+        if backupReadOk then
+            local backupDecodeOk, backupDecoded = FS.DecodeJson(backupText)
+            if backupDecodeOk then
+                local restoreOk, restoreErr = FS.WriteFile(path, backupText)
                 if not restoreOk then
                     SaveManager:DebugLog("FS", "Backup restore write failed for %s: %s", tostring(path), tostring(restoreErr))
                 end
-                return true, bakDecoded, true, nil
+                return true, backupDecoded, true, nil
             end
         end
 
@@ -272,13 +272,13 @@ local SaveManager = {} do
     end
 
     local function isAutoSaveEnabled(self)
-        local lib = self.Library
-        local toggle = lib and lib.Toggles and lib.Toggles.SaveManager_AutoSave
+        local library = self.Library
+        local toggle = library and library.Toggles and library.Toggles.SaveManager_AutoSave
         return toggle ~= nil and toggle.Value == true
     end
 
-    local plr = Players.LocalPlayer
-    SaveManager.SubFolder = (plr and plr.Name) or ""
+    local localPlayer = Players.LocalPlayer
+    SaveManager.SubFolder = (localPlayer and localPlayer.Name) or ""
 
     -- [Parsers]
     SaveManager.Parser = {
@@ -287,9 +287,9 @@ local SaveManager = {} do
                 return { type = "Toggle", idx = idx, value = object.Value }
             end,
             Load = function(idx, data)
-                local lib = SaveManager.Library
-                if not (lib and lib.Toggles) then return end
-                local object = lib.Toggles[idx]
+                local library = SaveManager.Library
+                if not (library and library.Toggles) then return end
+                local object = library.Toggles[idx]
                 if object and object.Value ~= data.value then
                     object:SetValue(data.value)
                 end
@@ -300,9 +300,9 @@ local SaveManager = {} do
                 return { type = "Slider", idx = idx, value = tostring(object.Value) }
             end,
             Load = function(idx, data)
-                local lib = SaveManager.Library
-                if not (lib and lib.Options) then return end
-                local object = lib.Options[idx]
+                local library = SaveManager.Library
+                if not (library and library.Options) then return end
+                local object = library.Options[idx]
                 local numValue = tonumber(data.value)
                 if object and numValue ~= nil and object.Value ~= numValue then
                     object:SetValue(numValue)
@@ -317,11 +317,11 @@ local SaveManager = {} do
                 if object.SpecialType == "Player" then
                     if object.Multi then
                         local names = {}
-                        for k, v in value or {} do
-                            if typeof(k) == "Instance" and k:IsA("Player") then
-                                names[k.Name] = v
+                        for playerKey, isSelected in value or {} do
+                            if typeof(playerKey) == "Instance" and playerKey:IsA("Player") then
+                                names[playerKey.Name] = isSelected
                             else
-                                names[tostring(k)] = v
+                                names[tostring(playerKey)] = isSelected
                             end
                         end
                         value = names
@@ -357,9 +357,9 @@ local SaveManager = {} do
                 }
             end,
             Load = function(idx, data)
-                local lib = SaveManager.Library
-                if not (lib and lib.Options) then return end
-                local object = lib.Options[idx]
+                local library = SaveManager.Library
+                if not (library and library.Options) then return end
+                local object = library.Options[idx]
                 if not object then return end
 
                 local value = data.value
@@ -367,10 +367,10 @@ local SaveManager = {} do
                     if data.multi then
                         if typeof(value) == "table" then
                             local resolved = {}
-                            for name, v in value do
-                                local player = Players:FindFirstChild(tostring(name))
+                            for playerName, isSelected in value do
+                                local player = Players:FindFirstChild(tostring(playerName))
                                 if player and player:IsA("Player") then
-                                    resolved[player] = v
+                                    resolved[player] = isSelected
                                 end
                             end
                             value = resolved
@@ -403,9 +403,9 @@ local SaveManager = {} do
                 return { type = "KeyPicker", idx = idx, mode = object.Mode, key = object.Value, modifiers = object.Modifiers }
             end,
             Load = function(idx, data)
-                local lib = SaveManager.Library
-                if not (lib and lib.Options) then return end
-                local object = lib.Options[idx]
+                local library = SaveManager.Library
+                if not (library and library.Options) then return end
+                local object = library.Options[idx]
                 if object then
                     object:SetValue({ data.key, data.mode, data.modifiers or {} })
                 end
@@ -416,9 +416,9 @@ local SaveManager = {} do
                 return { type = "Input", idx = idx, text = object.Value }
             end,
             Load = function(idx, data)
-                local lib = SaveManager.Library
-                if not (lib and lib.Options) then return end
-                local object = lib.Options[idx]
+                local library = SaveManager.Library
+                if not (library and library.Options) then return end
+                local object = library.Options[idx]
                 if object and object.Value ~= data.text and type(data.text) == "string" then
                     object:SetValue(data.text)
                 end
@@ -498,24 +498,24 @@ local SaveManager = {} do
 
     -- Pending apply
     function SaveManager:TryApplyPendingLoads()
-        local lib = self.Library
-        if not (lib and not lib.Unloaded and lib.Options and lib.Toggles) then
+        local library = self.Library
+        if not (library and not library.Unloaded and library.Options and library.Toggles) then
             return
         end
 
-        local loadGen = self._loadGeneration
+        local loadGeneration = self._loadGeneration
         for idx, option in self.PendingLoads do
             local optionType = option and option.type
             local parser = optionType and self.Parser[optionType]
             if not parser or self.Ignore[idx] then
                 self.PendingLoads[idx] = nil
             else
-                local object = if optionType == "Toggle" then lib.Toggles[idx] else lib.Options[idx]
+                local object = if optionType == "Toggle" then library.Toggles[idx] else library.Options[idx]
                 if object then
                     self.PendingLoads[idx] = nil
                     self:DebugLog("PendingLoad", "Applying queued %s (%s)", tostring(idx), tostring(optionType))
                     self:RunAsync("PendingLoad", function()
-                        if self._loadGeneration == loadGen and self.Library == lib and not lib.Unloaded then
+                        if self._loadGeneration == loadGeneration and self.Library == library and not library.Unloaded then
                             parser.Load(idx, option)
                         end
                     end)
@@ -530,10 +530,10 @@ local SaveManager = {} do
             return
         end
 
-        local workerGen = self._loadGeneration
+        local workerGeneration = self._loadGeneration
         local thread = self:RunAsync("PendingLoadWorker", function()
             for _ = 1, 60 do
-                if self._loadGeneration ~= workerGen or not self.Library or self.Library.Unloaded then
+                if self._loadGeneration ~= workerGeneration or not self.Library or self.Library.Unloaded then
                     break
                 end
 
@@ -685,18 +685,18 @@ local SaveManager = {} do
 
     -- [Serialization & Config Operations]
     function SaveManager:SerializeCurrentState()
-        local lib = self.Library
-        if not lib then return false, "library not set" end
+        local library = self.Library
+        if not library then return false, "library not set" end
 
         local data = { objects = {} }
 
-        for idx, option in lib.Options do
+        for idx, option in library.Options do
             local optionType = option.Type
             if not self.Parser[optionType] or self.Ignore[idx] then continue end
             table.insert(data.objects, self.Parser[optionType].Save(idx, option))
         end
 
-        for idx, toggle in lib.Toggles do
+        for idx, toggle in library.Toggles do
             if self.Ignore[idx] then continue end
             table.insert(data.objects, self.Parser.Toggle.Save(idx, toggle))
         end
@@ -718,23 +718,23 @@ local SaveManager = {} do
             return false, "decode error"
         end
 
-        local lib = self.Library
-        if not (lib and not lib.Unloaded and lib.Options and lib.Toggles) then
+        local library = self.Library
+        if not (library and not library.Unloaded and library.Options and library.Toggles) then
             return false, "library not set"
         end
 
         self._loadGeneration += 1
-        local loadGen = self._loadGeneration
+        local loadGeneration = self._loadGeneration
         self:ClearPendingLoads()
 
         for _, option in decoded.objects do
             local optionType = option and option.type
             local parser = optionType and self.Parser[optionType]
             if not parser or self.Ignore[option.idx] then continue end
-            local object = if optionType == "Toggle" then lib.Toggles[option.idx] else lib.Options[option.idx]
+            local object = if optionType == "Toggle" then library.Toggles[option.idx] else library.Options[option.idx]
             if object then
                 self:RunAsync(controlScope or "LoadControl", function()
-                    if self._loadGeneration == loadGen and self.Library == lib and not lib.Unloaded then
+                    if self._loadGeneration == loadGeneration and self.Library == library and not library.Unloaded then
                         parser.Load(option.idx, option)
                     end
                 end)
@@ -899,22 +899,22 @@ local SaveManager = {} do
         end
 
         local file = self:GetConfigPath(name, true)
-        local bakFile = file .. ".bak"
+        local backupFile = file .. ".bak"
 
-        if not FS.IsFile(file) and not FS.IsFile(bakFile) then
+        if not FS.IsFile(file) and not FS.IsFile(backupFile) then
             return false, "invalid file"
         end
 
         local success, err = FS.DeleteFile(file)
         if not success then return false, "delete file error: " .. tostring(err) end
-        local bakSuccess, bakErr = FS.DeleteFile(bakFile)
-        if not bakSuccess then
-            self:DebugLog("FS", "Failed to delete backup %s: %s", tostring(bakFile), tostring(bakErr))
+        local backupSuccess, backupError = FS.DeleteFile(backupFile)
+        if not backupSuccess then
+            self:DebugLog("FS", "Failed to delete backup %s: %s", tostring(backupFile), tostring(backupError))
         end
         self._lastSavedJson[file] = nil
 
         if self:GetAutoloadConfig() == name then
-            self:DeleteAutoLoadConfig()
+            self:DeleteAutoloadConfig()
             self:UpdateAutoloadLabel("")
         end
 
@@ -958,9 +958,9 @@ local SaveManager = {} do
             return false, nameErr
         end
 
-        local lib = self.Library
+        local library = self.Library
         if not preserveAutoSave and isAutoSaveEnabled(self) then
-            lib.Toggles.SaveManager_AutoSave:SetValue(false)
+            library.Toggles.SaveManager_AutoSave:SetValue(false)
         end
 
         local success, err = FS.WriteFile(self:GetAutoloadPath(true), name)
@@ -975,7 +975,7 @@ local SaveManager = {} do
     end
 
     -- Autoload clear
-    function SaveManager:DeleteAutoLoadConfig(skipMetadataSave)
+    function SaveManager:DeleteAutoloadConfig(skipMetadataSave)
         local success, err = FS.DeleteFile(self:GetAutoloadPath(true))
         if not success then return false, err end
 
@@ -989,6 +989,7 @@ local SaveManager = {} do
 
         return true
     end
+    SaveManager.DeleteAutoLoadConfig = SaveManager.DeleteAutoloadConfig
 
     -- Autoload label
     function SaveManager:UpdateAutoloadLabel(name)
@@ -1020,7 +1021,7 @@ local SaveManager = {} do
             self:DebugLog("AutoSave", "Enabled autosave policy")
         else
             self:CancelAutoSaveTimer()
-            local deleteSuccess, deleteErr = self:DeleteAutoLoadConfig(true)
+            local deleteSuccess, deleteErr = self:DeleteAutoloadConfig(true)
             if not deleteSuccess then
                 return false, deleteErr
             end
@@ -1035,57 +1036,57 @@ local SaveManager = {} do
 
     -- Reset
     function SaveManager:ResetConfig()
-        local lib = self.Library
-        if not (lib and lib.Toggles and lib.Options) then
+        local library = self.Library
+        if not (library and library.Toggles and library.Options) then
             return
         end
 
         self._loadGeneration += 1
         self:ClearPendingLoads()
 
-        for idx, toggle in lib.Toggles do
+        for idx, toggle in library.Toggles do
             if self.Ignore[idx] then continue end
             if toggle.Default ~= nil then
                 toggle:SetValue(toggle.Default)
             end
         end
 
-        for idx, option in lib.Options do
+        for idx, option in library.Options do
             if self.Ignore[idx] then continue end
-            local defaultVal = option.Default
-            if defaultVal ~= nil then
+            local defaultValue = option.Default
+            if defaultValue ~= nil then
                 if option.Type == "Dropdown" then
-                    if type(defaultVal) == "table" and not option.Multi then
-                        local firstIndex = defaultVal[1]
+                    if type(defaultValue) == "table" and not option.Multi then
+                        local firstIndex = defaultValue[1]
                         if firstIndex and option.Values and option.Values[firstIndex] then
                             option:SetValue(option.Values[firstIndex])
                         else
                             option:SetValue(nil)
                         end
-                    elseif type(defaultVal) == "table" and option.Multi then
+                    elseif type(defaultValue) == "table" and option.Multi then
                         local mapped = {}
-                        for _, idxVal in defaultVal do
-                            if type(idxVal) == "number" and option.Values and option.Values[idxVal] then
-                                mapped[option.Values[idxVal]] = true
-                            elseif type(idxVal) == "string" then
-                                mapped[idxVal] = true
+                        for _, entryValue in defaultValue do
+                            if type(entryValue) == "number" and option.Values and option.Values[entryValue] then
+                                mapped[option.Values[entryValue]] = true
+                            elseif type(entryValue) == "string" then
+                                mapped[entryValue] = true
                             end
                         end
                         option:SetValue(mapped)
                     else
-                        option:SetValue(defaultVal)
+                        option:SetValue(defaultValue)
                     end
                 elseif option.Type == "KeyPicker" then
-                    option:SetValue({ defaultVal, option.Mode, option.DefaultModifiers })
+                    option:SetValue({ defaultValue, option.Mode, option.DefaultModifiers })
                 else
-                    option:SetValue(defaultVal)
+                    option:SetValue(defaultValue)
                 end
             end
         end
     end
 
     -- [Config UI]
-    function SaveManager:BuildManagedConfigSection(tab)
+    function SaveManager:BuildManagedConfigSection(tab, options)
         assert(self.Library, "Must set SaveManager.Library")
 
         local function refreshConfigDropdown()
@@ -1166,7 +1167,7 @@ local SaveManager = {} do
 
             self:UpdateAutoloadLabel(name)
         end):AddButton("Reset Autoload", function()
-            local success, err = self:DeleteAutoLoadConfig()
+            local success, err = self:DeleteAutoloadConfig()
             if not success then
                 warn("Failed to Reset Autoload Config: " .. tostring(err))
                 return
@@ -1179,13 +1180,13 @@ local SaveManager = {} do
         self:UpdateAutoloadLabel(self:GetAutoloadConfig())
 
         tab:AddDivider()
-        tab:AddInput("Config_Paste_Box", {
+        tab:AddInput("SaveManager_ConfigPaste", {
             Text = "",
             Placeholder = "Enter JSON",
             TextXAlignment = Enum.TextXAlignment.Center,
         })
         tab:AddButton("Import", function()
-            local text = self.Library.Options.Config_Paste_Box and self.Library.Options.Config_Paste_Box.Value or ""
+            local text = self.Library.Options.SaveManager_ConfigPaste and self.Library.Options.SaveManager_ConfigPaste.Value or ""
             local success, err = self:LoadConfigData(text)
             if not success then
                 warn("Failed to Import Config: " .. tostring(err))
@@ -1199,9 +1200,11 @@ local SaveManager = {} do
             end
         end)
 
-        self:SetIgnoreIndexes({ "SaveManager_ConfigList", "SaveManager_ConfigName", "SaveManager_AutoSave", "Config_Paste_Box" })
-        self:LoadAutoSaveMetadata()
-        self:Initialize()
+        self:SetIgnoreIndexes({ "SaveManager_ConfigList", "SaveManager_ConfigName", "SaveManager_AutoSave", "SaveManager_ConfigPaste" })
+        if not (type(options) == "table" and options.DeferLoad == true) then
+            self:LoadAutoSaveMetadata()
+            self:Initialize()
+        end
     end
 
     -- [Autosave Lifecycle & Metadata]
@@ -1258,13 +1261,13 @@ local SaveManager = {} do
     -- Init
     function SaveManager:Initialize()
         if self.Initialized then return true end
-        local lib = self.Library
-        if not (lib and lib.OnObjectChanged and lib.OnObjectChanged.Event) then
+        local library = self.Library
+        if not (library and library.OnObjectChanged and library.OnObjectChanged.Event) then
             return false, "library event unavailable"
         end
         self.Initialized = true
 
-        self._objectChangedConnection = lib.OnObjectChanged.Event:Connect(function(idx)
+        self._objectChangedConnection = library.OnObjectChanged.Event:Connect(function(idx)
             if idx ~= nil and self.Ignore[idx] then
                 return
             end
@@ -1274,8 +1277,8 @@ local SaveManager = {} do
             end
         end)
 
-        if type(lib.OnUnload) == "function" then
-            self._unloadConnection = lib:OnUnload(function()
+        if type(library.OnUnload) == "function" then
+            self._unloadConnection = library:OnUnload(function()
                 self:Destroy()
             end)
         end
@@ -1332,8 +1335,8 @@ local SaveManager = {} do
     function SaveManager:SaveAutoSaveMetadata()
         if self.LoadingMetadata then return end
 
-        local lib = self.Library
-        if not (lib and lib.Toggles) then return end
+        local library = self.Library
+        if not (library and library.Toggles) then return end
 
         local path = self:GetAutoSaveMetadataPath(true)
         local autoSaveEnabled = isAutoSaveEnabled(self)
@@ -1411,9 +1414,9 @@ local SaveManager = {} do
                 end
             end
 
-            local lib = self.Library
-            if decoded.Enabled ~= nil and lib and lib.Toggles and lib.Toggles.SaveManager_AutoSave then
-                lib.Toggles.SaveManager_AutoSave:SetValue(decoded.Enabled)
+            local library = self.Library
+            if decoded.Enabled ~= nil and library and library.Toggles and library.Toggles.SaveManager_AutoSave then
+                library.Toggles.SaveManager_AutoSave:SetValue(decoded.Enabled)
             end
 
             self:DebugLog("Metadata", "Autosave metadata applied")
