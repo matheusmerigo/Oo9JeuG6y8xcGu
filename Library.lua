@@ -9674,8 +9674,6 @@ function Library:CreateWindow(WindowInfo)
     local MainFrame
     local DividerLine
     local TopBarLine
-    local BottomBarLine
-    local BottomBar
     local TitleHolder
     local WindowTitle
     local WindowIcon
@@ -9683,14 +9681,12 @@ function Library:CreateWindow(WindowInfo)
     local SearchBox
     local CurrentTabInfo
     local CurrentTabLabel
+    local BackgroundImage
     local ResizeButton
     local Tabs
     local BottomTabs
     local TabsPadding
     local Container
-    local BackgroundImage
-    local BottomBackground
-    local FooterLabel
 
     local InitialLeftWidth = math.ceil(WindowInfo.Size.X.Offset * 0.3)
     local IsCompact = WindowInfo.SidebarCompacted
@@ -9895,49 +9891,16 @@ function Library:CreateWindow(WindowInfo)
             Parent = SearchBox,
         })
 
-        -- Bottom bar
-        BottomBackground = New("Frame", {
-            AnchorPoint = Vector2.new(0, 1),
-            BackgroundColor3 = "ChromeColor",
-            Position = UDim2.fromScale(0, 1),
-            Size = UDim2.new(1, 0, 0, 22 + WindowInfo.CornerRadius),
-            Parent = MainFrame
-        })
-        BottomBar = New("Frame", {
-            AnchorPoint = Vector2.new(0, 1),
-            BackgroundTransparency = 1,
-            Position = UDim2.new(0, InitialLeftWidth + 1, 1, 0),
-            Size = UDim2.new(1, -InitialLeftWidth - 1, 0, 22),
-            Parent = MainFrame,
-        })
-        BottomBarLine = Library:MakeLine(MainFrame, {
-            AnchorPoint = Vector2.new(0, 1),
-            Position = UDim2.new(0, InitialLeftWidth + 1, 1, -21),
-            Size = UDim2.new(1, -InitialLeftWidth - 1, 0, 1),
-            ZIndex = 2,
-        })
-        AddCorner(BottomBackground, WindowInfo.CornerRadius)
-
-        -- Footer
-        FooterLabel = New("TextLabel", {
-            BackgroundTransparency = 1,
-            Size = UDim2.fromScale(1, 1),
-            Text = WindowInfo.Footer,
-            TextSize = 14,
-            TextTransparency = 0.5,
-            Parent = BottomBar,
-        })
-
         -- Resize
         if WindowInfo.Resizable then
             ResizeButton = New("TextButton", {
-                AnchorPoint = Vector2.new(1, 0),
+                AnchorPoint = Vector2.new(1, 1),
                 BackgroundTransparency = 1,
-                Position = UDim2.new(1, -WindowInfo.CornerRadius / 4, 0, 0),
-                Size = UDim2.fromScale(1, 1),
-                SizeConstraint = Enum.SizeConstraint.RelativeYY,
+                Position = UDim2.new(1, -WindowInfo.CornerRadius / 4, 1, 0),
+                Size = UDim2.fromOffset(22, 22),
                 Text = "",
-                Parent = BottomBar,
+                ZIndex = 10,
+                Parent = MainFrame,
             })
 
             table.insert(dragCleanups, Library:MakeResizable(MainFrame, ResizeButton, function()
@@ -9947,18 +9910,18 @@ function Library:CreateWindow(WindowInfo)
                     end)
                 end
             end))
-        end
 
-        New("ImageLabel", {
-            Image = BuiltinIcons.Resize.Url,
-            ImageColor3 = "FontColor",
-            ImageRectOffset = BuiltinIcons.Resize.ImageRectOffset,
-            ImageRectSize = BuiltinIcons.Resize.ImageRectSize,
-            ImageTransparency = 0.5,
-            Position = UDim2.fromOffset(2, 2),
-            Size = UDim2.new(1, -4, 1, -4),
-            Parent = ResizeButton,
-        })
+            New("ImageLabel", {
+                Image = BuiltinIcons.Resize.Url,
+                ImageColor3 = "FontColor",
+                ImageRectOffset = BuiltinIcons.Resize.ImageRectOffset,
+                ImageRectSize = BuiltinIcons.Resize.ImageRectSize,
+                ImageTransparency = 1,
+                Position = UDim2.fromOffset(2, 2),
+                Size = UDim2.new(1, -4, 1, -4),
+                Parent = ResizeButton,
+            })
+        end
 
         -- Tabs
         Tabs = New("ScrollingFrame", {
@@ -9967,7 +9930,7 @@ function Library:CreateWindow(WindowInfo)
             CanvasSize = UDim2.fromScale(0, 0),
             Position = UDim2.fromOffset(0, 49),
             ScrollBarThickness = 0,
-            Size = UDim2.new(0, InitialLeftWidth, 1, -70),
+            Size = UDim2.new(0, InitialLeftWidth, 1, -49),
             Parent = MainFrame,
         })
         New("UIListLayout", {
@@ -9992,7 +9955,7 @@ function Library:CreateWindow(WindowInfo)
         })
         BottomTabs:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
             if BottomTabs.Visible then
-                TabsPadding.PaddingBottom = UDim.new(0, math.max(0, BottomTabs.AbsoluteSize.Y - 21))
+                TabsPadding.PaddingBottom = UDim.new(0, BottomTabs.AbsoluteSize.Y)
             end
         end)
 
@@ -10004,7 +9967,7 @@ function Library:CreateWindow(WindowInfo)
             end,
             Name = "Container",
             Position = UDim2.new(1, 0, 0, 49),
-            Size = UDim2.new(1, -InitialLeftWidth - 1, 1, -70),
+            Size = UDim2.new(1, -InitialLeftWidth - 1, 1, -49),
             Parent = MainFrame,
         })
         New("UIPadding", {
@@ -10132,7 +10095,6 @@ function Library:CreateWindow(WindowInfo)
     function Window:SetFooter(footer: string)
         assert(typeof(footer) == "string", "Expected string for footer got: " .. typeof(footer))
 
-        FooterLabel.Text = footer
         WindowInfo.Footer = footer
     end
 
@@ -10228,8 +10190,9 @@ function Library:CreateWindow(WindowInfo)
         Library.CornerRadius = Radius
         WindowInfo.CornerRadius = Radius
 
-        ResizeButton.Position = UDim2.new(1, -Radius / 4, 0, 0)
-        BottomBackground.Size = UDim2.new(1, 0, 0, 20 + Radius)
+        if ResizeButton then
+            ResizeButton.Position = UDim2.new(1, -Radius / 4, 1, 0)
+        end
 
         Window:ForEachTab(function(_, Tab)
             if Tab.IsKeyTab then
@@ -10285,16 +10248,12 @@ function Library:CreateWindow(WindowInfo)
         DividerLine.Position = UDim2.fromOffset(Width, 0)
         TopBarLine.Position = UDim2.fromOffset(Width + 1, 48)
         TopBarLine.Size = UDim2.new(1, -Width - 1, 0, 1)
-        BottomBarLine.Position = UDim2.new(0, Width + 1, 1, -21)
-        BottomBarLine.Size = UDim2.new(1, -Width - 1, 0, 1)
-        BottomBar.Position = UDim2.new(0, Width + 1, 1, 0)
-        BottomBar.Size = UDim2.new(1, -Width - 1, 0, 22)
 
         TitleHolder.Size = UDim2.new(0, Width, 1, 0)
         RightWrapper.Size = UDim2.new(1, -Width - 16 - 1, 1, -16)
-        Tabs.Size = UDim2.new(0, Width, 1, -70)
+        Tabs.Size = UDim2.new(0, Width, 1, -49)
         BottomTabs.Size = UDim2.new(0, Width, 0, 0)
-        Container.Size = UDim2.new(1, -Width - 1, 1, -70)
+        Container.Size = UDim2.new(1, -Width - 1, 1, -49)
 
         if WindowInfo.EnableCompacting then
             ApplyCompact()
