@@ -1835,7 +1835,10 @@ function Library:RegisterFeature(Config)
 end
 
 -- [Icons & Instance Construction]
-function Helpers.IsValidCustomIcon(Icon: string)
+function Helpers.IsValidCustomIcon(Icon: any)
+    if typeof(Icon) == "number" then
+        return Icon > 0 and math.floor(Icon) == Icon
+    end
     return typeof(Icon) == "string"
         and (Icon:match("rbxasset") or Icon:match("roblox%.com/asset/%?id=") or Icon:match("rbxthumb://type="))
 end
@@ -1856,13 +1859,17 @@ function Helpers.BuildAssetIcon(assetId: number): Icon
     }
 end
 
-function Library:GetCustomIcon(IconName: string)
+function Library:GetCustomIcon(IconName: any)
     if not Helpers.IsValidCustomIcon(IconName) then
         return nil
     end
 
+    local url = if typeof(IconName) == "number"
+        then string.format("rbxassetid://%d", IconName)
+        else IconName
+
     return {
-        Url = IconName,
+        Url = url,
         ImageRectOffset = Vector2.zero,
         ImageRectSize = Vector2.zero,
         Custom = true,
@@ -7670,10 +7677,10 @@ function WindowBuilders.AttachTabBuilders(Window, Refs)
     local function ParseTabArgs(DefaultName, ...)
         if select("#", ...) == 1 and typeof(...) == "table" then
             local Info = select(1, ...)
-            return Info.Name or "Tab", Info.Icon, Info.Bottom
+            return Info.Name or Info.Title or DefaultName or "Tab", Info.Icon, Info.Bottom
         end
 
-        return select(1, ...) or DefaultName, select(2, ...)
+        return select(1, ...) or DefaultName, select(2, ...), select(3, ...)
     end
 
     local function CreateSidebarTabButton(Name, Icon, UseFitScale, ParentContainer)
@@ -8393,6 +8400,11 @@ function WindowBuilders.AttachTabBuilders(Window, Refs)
             end
 
             function Tabbox:AddTab(Name, IconName)
+                if IconName == nil and Helpers.IsValidCustomIcon(Name) then
+                    IconName = Name
+                    Name = ""
+                end
+
                 TotalButtons = TotalButtons + 1
                 local TabIndex = TotalButtons
 
@@ -8718,55 +8730,54 @@ function WindowBuilders.AttachTabBuilders(Window, Refs)
             return tb
         end
 
-        function Tab:AddLeftCollapsibleTabbox(Name, IconName, StartCollapsed)
-            return Tab:AddCollapsibleTabbox({ Side = 1, Name = Name, IconName = IconName, StartCollapsed = StartCollapsed })
-        end
-
-        function Tab:AddRightCollapsibleTabbox(Name, IconName, StartCollapsed)
-            return Tab:AddCollapsibleTabbox({ Side = 2, Name = Name, IconName = IconName, StartCollapsed = StartCollapsed })
-        end
-
-        function Tab:AddSingleCollapsibleTab(Side, Title, AssetId, InnerTitle, StartCollapsed)
-            local tb = Tab:AddCollapsibleTabbox({
-                Side = Side == "Left" and 1 or 2,
-                Name = Title,
-                IconName = AssetId,
-                StartCollapsed = StartCollapsed,
-            })
-            return tb:AddTab(InnerTitle or "", AssetId)
-        end
-
-        function Tab:AddCollapsibleTabs(Side, Title, AssetId, InnerSpecs, StartCollapsed)
-            local tb = Tab:AddCollapsibleTabbox({
-                Side = Side == "Left" and 1 or 2,
-                Name = Title,
-                IconName = AssetId,
-                StartCollapsed = StartCollapsed,
-            })
-            local innerTabs = {}
-            for _, spec in InnerSpecs or {} do
-                innerTabs[spec.Key] = tb:AddTab(spec.Title or "", spec.Asset or AssetId)
+        local function buildCollapseTabs(side, titleOrInfo, icon, startCollapsed)
+            if typeof(titleOrInfo) == "table" then
+                return Tab:AddCollapsibleTabbox({
+                    Side = side,
+                    Name = titleOrInfo.Title or titleOrInfo.Name,
+                    IconName = titleOrInfo.Icon or titleOrInfo.IconName,
+                    StartCollapsed = titleOrInfo.StartCollapsed,
+                })
             end
-            return innerTabs, tb
+
+            return Tab:AddCollapsibleTabbox({
+                Side = side,
+                Name = titleOrInfo,
+                IconName = icon,
+                StartCollapsed = startCollapsed,
+            })
         end
 
-        function Tab:AddCollapseLayout(Layout)
-            local result = { Left = {}, Right = {} }
-            for _, side in { "Left", "Right" } do
-                local sideIdx = side == "Left" and 1 or 2
-                for _, spec in (Layout and Layout[side]) or {} do
-                    if spec.When ~= false then
-                        local tb = Tab:AddCollapsibleTabbox({
-                            Side = sideIdx,
-                            Name = spec.Title or spec.Key,
-                            IconName = spec.Asset,
-                            StartCollapsed = spec.StartCollapsed,
-                        })
-                        result[side][spec.Key] = tb:AddTab(spec.InnerTitle or "", spec.Asset)
-                    end
-                end
+        local function buildCollapse(side, titleOrInfo, icon, innerIcon, startCollapsed)
+            if typeof(titleOrInfo) == "table" then
+                local resolvedIcon = titleOrInfo.Icon or titleOrInfo.IconName
+                local tb = buildCollapseTabs(side, titleOrInfo)
+                return tb:AddTab(titleOrInfo.InnerTitle or "", titleOrInfo.InnerIcon or resolvedIcon)
             end
-            return result
+
+            if typeof(innerIcon) == "boolean" and startCollapsed == nil then
+                startCollapsed = innerIcon
+                innerIcon = nil
+            end
+
+            local tb = buildCollapseTabs(side, titleOrInfo, icon, startCollapsed)
+            return tb:AddTab("", innerIcon or icon)
+        end
+
+        function Tab:AddLeftCollapse(TitleOrInfo, Icon, InnerIcon, StartCollapsed)
+            return buildCollapse(1, TitleOrInfo, Icon, InnerIcon, StartCollapsed)
+        end
+
+        function Tab:AddRightCollapse(TitleOrInfo, Icon, InnerIcon, StartCollapsed)
+            return buildCollapse(2, TitleOrInfo, Icon, InnerIcon, StartCollapsed)
+        end
+
+        function Tab:AddLeftCollapseTabs(TitleOrInfo, Icon, StartCollapsed)
+            return buildCollapseTabs(1, TitleOrInfo, Icon, StartCollapsed)
+        end
+
+        function Tab:AddRightCollapseTabs(TitleOrInfo, Icon, StartCollapsed)
+            return buildCollapseTabs(2, TitleOrInfo, Icon, StartCollapsed)
         end
 
         function Tab:AddBanner(Info)
@@ -10458,22 +10469,6 @@ function Library:CreateWindow(WindowInfo)
     SearchBox:GetPropertyChangedSignal("Text"):Connect(function()
         Library:UpdateSearch(SearchBox.Text)
     end)
-
-    function Window:AddTabs(Specs)
-        local tabs = {}
-        for _, spec in Specs or {} do
-            if spec.Bottom then
-                tabs[spec.Key] = Window:AddTab({
-                    Name = spec.Title or spec.Key,
-                    Icon = spec.Asset,
-                    Bottom = true,
-                })
-            else
-                tabs[spec.Key] = Window:AddTab(spec.Title or spec.Key, spec.Asset, spec.Description)
-            end
-        end
-        return tabs
-    end
 
     return Window
 end
