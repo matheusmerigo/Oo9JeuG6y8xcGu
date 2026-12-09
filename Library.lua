@@ -4237,11 +4237,11 @@ do
         })
         AddCorner(StatusCard, Library.CornerRadius / 2)
         Library:AddOutline(StatusCard)
-        New("UIPadding", {
-            PaddingBottom = UDim.new(0, 6),
+        local CardPadding = New("UIPadding", {
+            PaddingBottom = UDim.new(0, 0),
             PaddingLeft = UDim.new(0, 9),
             PaddingRight = UDim.new(0, 9),
-            PaddingTop = UDim.new(0, 6),
+            PaddingTop = UDim.new(0, 0),
             Parent = StatusCard,
         })
         New("UIListLayout", {
@@ -4251,7 +4251,7 @@ do
 
         local IdleHolder = New("Frame", {
             BackgroundTransparency = 1,
-            Size = UDim2.new(1, 0, 0, 16),
+            Size = UDim2.new(1, 0, 0, 21),
             Visible = true,
             Parent = StatusCard,
         })
@@ -4545,6 +4545,9 @@ do
             if cached.Idle ~= isIdle then
                 cached.Idle = isIdle
                 IdleHolder.Visible = isIdle
+                local verticalPadding = isIdle and 0 or 6
+                CardPadding.PaddingTop = UDim.new(0, verticalPadding)
+                CardPadding.PaddingBottom = UDim.new(0, verticalPadding)
             end
             ActionRow.Visible = (not isIdle) and (actionText ~= "" or timerText ~= "" or stateName ~= "Idle")
         end
