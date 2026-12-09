@@ -9663,6 +9663,8 @@ function Library:CreateWindow(WindowInfo)
     local MainFrame
     local DividerLine
     local TopBarLine
+    local BottomBarLine
+    local BottomBar
     local TitleHolder
     local WindowTitle
     local WindowIcon
@@ -9712,7 +9714,7 @@ function Library:CreateWindow(WindowInfo)
         DividerLine = New("Frame", {
             BackgroundColor3 = "OutlineColor",
             Position = UDim2.fromOffset(InitialLeftWidth, 0),
-            Size = UDim2.new(0, 1, 1, -21),
+            Size = UDim2.new(0, 1, 1, 0),
             ZIndex = 2,
             Parent = MainFrame,
         })
@@ -9888,17 +9890,17 @@ function Library:CreateWindow(WindowInfo)
             Size = UDim2.new(1, 0, 0, 22 + WindowInfo.CornerRadius),
             Parent = MainFrame
         })
-        local BottomBar = New("Frame", {
+        BottomBar = New("Frame", {
             AnchorPoint = Vector2.new(0, 1),
             BackgroundTransparency = 1,
-            Position = UDim2.fromScale(0, 1),
-            Size = UDim2.new(1, 0, 0, 22),
+            Position = UDim2.new(0, InitialLeftWidth + 1, 1, 0),
+            Size = UDim2.new(1, -InitialLeftWidth - 1, 0, 22),
             Parent = MainFrame,
         })
-        Library:MakeLine(MainFrame, {
+        BottomBarLine = Library:MakeLine(MainFrame, {
             AnchorPoint = Vector2.new(0, 1),
-            Position = UDim2.new(0, 0, 1, -21),
-            Size = UDim2.new(1, 0, 0, 1),
+            Position = UDim2.new(0, InitialLeftWidth + 1, 1, -21),
+            Size = UDim2.new(1, -InitialLeftWidth - 1, 0, 1),
             ZIndex = 2,
         })
         AddCorner(BottomBackground, WindowInfo.CornerRadius)
@@ -10248,6 +10250,10 @@ function Library:CreateWindow(WindowInfo)
         DividerLine.Position = UDim2.fromOffset(Width, 0)
         TopBarLine.Position = UDim2.fromOffset(Width + 1, 48)
         TopBarLine.Size = UDim2.new(1, -Width - 1, 0, 1)
+        BottomBarLine.Position = UDim2.new(0, Width + 1, 1, -21)
+        BottomBarLine.Size = UDim2.new(1, -Width - 1, 0, 1)
+        BottomBar.Position = UDim2.new(0, Width + 1, 1, 0)
+        BottomBar.Size = UDim2.new(1, -Width - 1, 0, 22)
 
         TitleHolder.Size = UDim2.new(0, Width, 1, 0)
         RightWrapper.Size = UDim2.new(1, -Width - 16 - 1, 1, -16)
