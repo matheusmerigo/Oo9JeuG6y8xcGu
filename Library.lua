@@ -7722,24 +7722,26 @@ local WindowBuilders = {}
 function WindowBuilders.AttachTabBuilders(Window, Refs)
     local WindowInfo = Refs.WindowInfo
     local Tabs = Refs.Tabs
+    local BottomTabs = Refs.BottomTabs
+    local TabsPadding = Refs.TabsPadding
     local DividerLine = Refs.DividerLine
     local Container = Refs.Container
 
     local function ParseTabArgs(DefaultName, ...)
         if select("#", ...) == 1 and typeof(...) == "table" then
             local Info = select(1, ...)
-            return Info.Name or "Tab", Info.Icon
+            return Info.Name or "Tab", Info.Icon, Info.Bottom
         end
 
         return select(1, ...) or DefaultName, select(2, ...)
     end
 
-    local function CreateSidebarTabButton(Name, Icon, UseFitScale)
+    local function CreateSidebarTabButton(Name, Icon, UseFitScale, ParentContainer)
         local IsCompact = Window:IsSidebarCompacted()
         local TabRow = New("Frame", {
             BackgroundTransparency = 1,
             Size = UDim2.new(1, 0, 0, 40),
-            Parent = Tabs,
+            Parent = ParentContainer or Tabs,
         })
 
         local TabButton: TextButton = New("TextButton", {
@@ -7997,11 +7999,17 @@ function WindowBuilders.AttachTabBuilders(Window, Refs)
     end
 
     function Window:AddTab(...)
-        local Name, Icon = ParseTabArgs(nil, ...)
+        local Name, Icon, Bottom = ParseTabArgs(nil, ...)
         Icon = Library:GetCustomIcon(Icon)
 
         local TabRow, TabButton, TabIndicator, TabLabel, TabIcon, TabButtonData =
-            CreateSidebarTabButton(Name, Icon, true)
+            CreateSidebarTabButton(Name, Icon, true, Bottom and BottomTabs or Tabs)
+        if Bottom and BottomTabs then
+            BottomTabs.Visible = true
+            if TabsPadding then
+                TabsPadding.PaddingBottom = UDim.new(0, math.max(0, BottomTabs.AbsoluteSize.Y - 21))
+            end
+        end
 
         -- Tab container
         local TabContainer = New("Frame", {
@@ -9674,6 +9682,8 @@ function Library:CreateWindow(WindowInfo)
     local CurrentTabLabel
     local ResizeButton
     local Tabs
+    local BottomTabs
+    local TabsPadding
     local Container
     local BackgroundImage
     local BottomBackground
@@ -9960,6 +9970,32 @@ function Library:CreateWindow(WindowInfo)
         New("UIListLayout", {
             Parent = Tabs,
         })
+        TabsPadding = New("UIPadding", {
+            Parent = Tabs,
+        })
+        BottomTabs = New("Frame", {
+            AnchorPoint = Vector2.new(0, 1),
+            AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1,
+            Position = UDim2.fromScale(0, 1),
+            Size = UDim2.new(0, InitialLeftWidth, 0, 0),
+            Visible = false,
+            ZIndex = 2,
+            Parent = MainFrame,
+        })
+        New("UIListLayout", {
+            SortOrder = Enum.SortOrder.LayoutOrder,
+            Parent = BottomTabs,
+        })
+        New("UIPadding", {
+            PaddingBottom = UDim.new(0, 4),
+            Parent = BottomTabs,
+        })
+        BottomTabs:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+            if BottomTabs.Visible then
+                TabsPadding.PaddingBottom = UDim.new(0, math.max(0, BottomTabs.AbsoluteSize.Y - 21))
+            end
+        end)
 
         -- Container
         Container = New("Frame", {
@@ -10258,6 +10294,7 @@ function Library:CreateWindow(WindowInfo)
         TitleHolder.Size = UDim2.new(0, Width, 1, 0)
         RightWrapper.Size = UDim2.new(1, -Width - 16 - 1, 1, -16)
         Tabs.Size = UDim2.new(0, Width, 1, -70)
+        BottomTabs.Size = UDim2.new(0, Width, 0, 0)
         Container.Size = UDim2.new(1, -Width - 1, 1, -70)
 
         if WindowInfo.EnableCompacting then
@@ -10286,6 +10323,8 @@ function Library:CreateWindow(WindowInfo)
     WindowBuilders.AttachTabBuilders(Window, {
         WindowInfo = WindowInfo,
         Tabs = Tabs,
+        BottomTabs = BottomTabs,
+        TabsPadding = TabsPadding,
         DividerLine = DividerLine,
         Container = Container,
     })
@@ -10462,7 +10501,15 @@ function Library:CreateWindow(WindowInfo)
     function Window:AddTabs(Specs)
         local tabs = {}
         for _, spec in ipairs(Specs or {}) do
-            tabs[spec.Key] = Window:AddTab(spec.Title or spec.Key, spec.Asset, spec.Description)
+            if spec.Bottom then
+                tabs[spec.Key] = Window:AddTab({
+                    Name = spec.Title or spec.Key,
+                    Icon = spec.Asset,
+                    Bottom = true,
+                })
+            else
+                tabs[spec.Key] = Window:AddTab(spec.Title or spec.Key, spec.Asset, spec.Description)
+            end
         end
         return tabs
     end
