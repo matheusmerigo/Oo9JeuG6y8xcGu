@@ -236,7 +236,7 @@ local Templates = {
         ToggleKeybind = Enum.KeyCode.RightControl,
         ShowToggleButton = false,
         UnlockMouseWhileOpen = true,
-        Icon = "rbxassetid://86720583626882",
+        Icon = "rbxassetid://140367296032042",
 
         EnableSidebarResize = false,
         EnableCompacting = true,
@@ -10436,7 +10436,7 @@ function Library:CreateWindow(WindowInfo)
             Window:Toggle()
         end, true)
         
-        WindowToggleButton:SetIcon("rbxassetid://86720583626882", ButtonSize)
+        WindowToggleButton:SetIcon("rbxassetid://140367296032042", ButtonSize)
         
         local IconImage = WindowToggleButton.Button:FindFirstChildWhichIsA("ImageLabel")
         if IconImage then
