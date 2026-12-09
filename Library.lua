@@ -7751,6 +7751,9 @@ function WindowBuilders.AttachTabBuilders(Window, Refs)
             Text = "",
             Parent = TabRow,
         })
+        if ParentContainer and ParentContainer == BottomTabs then
+            AddCorner(TabButton, WindowInfo.CornerRadius)
+        end
 
         local TabIndicator = New("Frame", {
             AnchorPoint = Vector2.new(0, 0.5),
@@ -9985,10 +9988,6 @@ function Library:CreateWindow(WindowInfo)
         })
         New("UIListLayout", {
             SortOrder = Enum.SortOrder.LayoutOrder,
-            Parent = BottomTabs,
-        })
-        New("UIPadding", {
-            PaddingBottom = UDim.new(0, 4),
             Parent = BottomTabs,
         })
         BottomTabs:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
