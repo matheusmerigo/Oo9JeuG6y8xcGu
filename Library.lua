@@ -10,7 +10,6 @@ local UserInputService: UserInputService = cloneref(game:GetService("UserInputSe
 local TextService: TextService = cloneref(game:GetService("TextService"))
 local Teams: Teams = cloneref(game:GetService("Teams"))
 local TweenService: TweenService = cloneref(game:GetService("TweenService"))
-local VirtualUser: VirtualUser = cloneref(game:GetService("VirtualUser"))
 local HttpService: HttpService = cloneref(game:GetService("HttpService"))
 local ContentProvider: ContentProvider = cloneref(game:GetService("ContentProvider"))
 local UnpackFn = table.unpack or unpack
@@ -119,19 +118,6 @@ local Library = {
     ActiveFeatures = {},
     Signals = {},
     UnloadSignals = {},
-    AntiAFKState = {
-        Running = false,
-        Connections = {},
-        Loop = nil,
-        ClickHold = 0.15,
-        DisableExistingIdled = true,
-    },
-    PauseBypassState = {
-        Running = false,
-        Connections = {},
-        Loop = nil,
-        Interval = 2,
-    },
     OnObjectChanged = Instance.new("BindableEvent"),
 
     -- Weak Instance Caches
@@ -223,7 +209,7 @@ local Templates = {
 
     -- Library
     Window = {
-        Title = "Midgard",
+        Title = "Window",
         Position = UDim2.fromOffset(6, 6),
         Size = UDim2.fromOffset(600, 520),
         IconSize = UDim2.fromOffset(30, 30),
@@ -238,7 +224,8 @@ local Templates = {
         ToggleKeybind = Enum.KeyCode.RightControl,
         ShowToggleButton = false,
         UnlockMouseWhileOpen = true,
-        Icon = "rbxassetid://140367296032042",
+        Icon = nil,
+        ToggleIcon = nil,
 
         EnableSidebarResize = false,
         EnableCompacting = true,
@@ -1102,34 +1089,6 @@ function Library:ConnectSignalGroup(GroupName, Signal, Callback)
     return connection
 end
 
-function FeatureUtil.IsUtilityActive(State)
-    return State and State.Running and not Library.Unloaded
-end
-
-function FeatureUtil.TrackUtilityConnection(State, Connection)
-    if Connection then
-        State.Connections = State.Connections or {}
-        table.insert(State.Connections, Connection)
-    end
-    return Connection
-end
-
-function FeatureUtil.StopUtilityState(State)
-    State.Running = false
-
-    if State.Loop then
-        pcall(task.cancel, State.Loop)
-        State.Loop = nil
-    end
-
-    for index = #(State.Connections or {}), 1, -1 do
-        local connection = table.remove(State.Connections, index)
-        if connection and connection.Connected then
-            connection:Disconnect()
-        end
-    end
-end
-
 -- Utility log
 function Library:UtilityLog(Kind, Message)
     warn(string.format("[%s] %s", tostring(Kind or "Library"), tostring(Message or "")))
@@ -1287,6 +1246,27 @@ function Library:HttpRequest(Options)
         return false, "Missing HTTP request function"
     end
     return pcall(requestFn, Options)
+end
+
+-- [Utility Helpers & Server]
+function Library:Trim(value)
+    return (tostring(value or ""):gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+function Library:HasClipboardSupport()
+    return type(setclipboard or toclipboard or set_clipboard) == "function"
+end
+
+function Library:CopyToClipboard(text, successMessage)
+    local copyFn = setclipboard or toclipboard or set_clipboard
+    if type(copyFn) ~= "function" then
+        return false
+    end
+    local ok = pcall(copyFn, tostring(text))
+    if ok and type(successMessage) == "string" and successMessage ~= "" then
+        Library:Notify(successMessage, 2)
+    end
+    return ok
 end
 
 function Library:CreateNamedTaskLoop(Name, Func, ...)
@@ -1854,133 +1834,6 @@ function Library:RegisterFeature(Config)
     }
 end
 
--- [Anti-AFK & Pause Bypass]
-function FeatureUtil.DisableSignalConnections(Signal)
-    local getConnectionsFn = getconnections or get_signal_cons
-    if not (Signal and getConnectionsFn) then
-        return
-    end
-
-    local ok, connections = pcall(getConnectionsFn, Signal)
-    if not ok or type(connections) ~= "table" then
-        return
-    end
-
-    for _, connection in connections do
-        if connection.Disable then
-            pcall(connection.Disable, connection)
-        elseif connection.Disconnect then
-            pcall(connection.Disconnect, connection)
-        end
-    end
-end
-
--- Anti-AFK cleanup
-function Library:DisableIdledConnections()
-    FeatureUtil.DisableSignalConnections(LocalPlayer.Idled)
-end
-
--- Anti-AFK stop
-function Library:StopAntiAFK()
-    FeatureUtil.StopUtilityState(Library.AntiAFKState)
-end
-
--- Anti-AFK start
-function Library:StartAntiAFK(Config)
-    local state = Library.AntiAFKState
-    if Library.Unloaded or FeatureUtil.IsUtilityActive(state) then
-        return not Library.Unloaded
-    end
-
-    Library:StopAntiAFK()
-
-    Config = type(Config) == "table" and Config or {}
-    state.ClickHold = math.max(tonumber(Config.ClickHold) or state.ClickHold or 0.15, 0.05)
-    state.DisableExistingIdled = Config.DisableExistingIdled ~= false
-    state.Running = true
-
-    if state.DisableExistingIdled then
-        Library:DisableIdledConnections()
-    end
-
-    FeatureUtil.TrackUtilityConnection(state, LocalPlayer.Idled:Connect(function()
-        if not FeatureUtil.IsUtilityActive(state) then
-            return
-        end
-
-        pcall(function()
-            local camera = workspace.CurrentCamera
-            if not camera then
-                return
-            end
-
-            VirtualUser:CaptureController()
-            VirtualUser:Button2Down(Vector2.new(0, 0), camera.CFrame)
-            task.wait(state.ClickHold)
-            VirtualUser:Button2Up(Vector2.new(0, 0), camera.CFrame)
-        end)
-    end))
-
-    return true
-end
-
--- Pause bypass stop
-function Library:StopPauseBypass()
-    FeatureUtil.StopUtilityState(Library.PauseBypassState)
-end
-
-local function disablePauseGui(gui)
-    gui.Enabled = false
-end
-
--- Pause bypass apply
-function Library:ApplyPauseBypass()
-    if Library.Unloaded then
-        return
-    end
-
-    local okGui, pauseGui = pcall(CoreGui.FindFirstChild, CoreGui, "RobloxNetworkPauseNotification")
-    if okGui and pauseGui then
-        pcall(disablePauseGui, pauseGui)
-    end
-    pcall(RunService.SetRobloxGuiFocused, RunService, false)
-end
-
--- Pause bypass start
-function Library:StartPauseBypass(Config)
-    local state = Library.PauseBypassState
-    if Library.Unloaded then
-        return false
-    end
-
-    Library:StopPauseBypass()
-
-    Config = type(Config) == "table" and Config or {}
-    state.Running = true
-    state.Interval = math.max(tonumber(Config.Interval) or state.Interval or 2, 0.25)
-
-    FeatureUtil.DisableSignalConnections(LocalPlayer:GetPropertyChangedSignal("GameplayPaused"))
-
-    FeatureUtil.TrackUtilityConnection(state, LocalPlayer:GetPropertyChangedSignal("GameplayPaused"):Connect(function()
-        if FeatureUtil.IsUtilityActive(state) then
-            Library:ApplyPauseBypass()
-        end
-    end))
-
-    Library:ApplyPauseBypass()
-
-    state.Loop = task.spawn(function()
-        while FeatureUtil.IsUtilityActive(state) do
-            task.wait(state.Interval)
-            if FeatureUtil.IsUtilityActive(state) then
-                Library:ApplyPauseBypass()
-            end
-        end
-    end)
-
-    return true
-end
-
 -- [Icons & Instance Construction]
 function Helpers.IsValidCustomIcon(Icon: string)
     return typeof(Icon) == "string"
@@ -2093,11 +1946,14 @@ local function AddScale(Parent)
 end
 
 -- Main instances
+local function setInstanceParent(object: Instance, parent: Instance)
+    object.Parent = parent
+end
+
 local function ParentUI(Object: Instance)
     pcall(protectgui, Object)
-    local success = pcall(function()
-        Object.Parent = gethui()
-    end)
+    local okHui, targetParent = pcall(gethui)
+    local success = okHui and targetParent and pcall(setInstanceParent, Object, targetParent) or false
 
     if not (success and Object.Parent) then
         Object.Parent = Library.LocalPlayer:WaitForChild("PlayerGui", math.huge)
@@ -2105,7 +1961,7 @@ local function ParentUI(Object: Instance)
 end
 
 local ScreenGui = New("ScreenGui", {
-    Name = "Midgard",
+    Name = "UILibrary",
     DisplayOrder = 999,
     IgnoreGuiInset = true,
     ResetOnSpawn = false,
@@ -3184,6 +3040,7 @@ function Library:AddTooltip(InfoStr: string, DisabledInfoStr: string, HoverInsta
 
         TooltipLabel.Visible = false
         CurrentHoverInstance = nil
+    cachedCharacter, cachedHumanoid, cachedRootPart = nil, nil, nil
     end
 
     local function GiveSignal(Connection: RBXScriptConnection | RBXScriptSignal)
@@ -3204,6 +3061,7 @@ function Library:AddTooltip(InfoStr: string, DisabledInfoStr: string, HoverInsta
 
         TooltipLabel.Visible = false
         CurrentHoverInstance = nil
+    cachedCharacter, cachedHumanoid, cachedRootPart = nil, nil, nil
     end))
 
     function TooltipTable:Destroy()
@@ -3220,6 +3078,7 @@ function Library:AddTooltip(InfoStr: string, DisabledInfoStr: string, HoverInsta
             end
 
             CurrentHoverInstance = nil
+    cachedCharacter, cachedHumanoid, cachedRootPart = nil, nil, nil
         end
 
         Library:RemoveArrayItem(Tooltips, TooltipTable)
@@ -3246,11 +3105,6 @@ function Library:OnUnload(Callback)
         end,
     }
 end
-
-Library:OnUnload(function()
-    Library:StopAntiAFK()
-    Library:StopPauseBypass()
-end)
 
 function Library:Unload()
     if Library.Unloaded then
@@ -3342,11 +3196,6 @@ function Library:Unload()
 
     -- Clear globals
     local env = getgenv()
-    if env.MidgardSaveManager then env.MidgardSaveManager = nil end
-    if env.MidgardLibrary == Library then env.MidgardLibrary = nil end
-    if type(env.Midgard_Runtime) == "table" and env.Midgard_Runtime.Library == Library then
-        env.Midgard_Runtime = nil
-    end
 
     table.clear(Library.Registry)
     table.clear(Library.Corners)
@@ -3801,6 +3650,10 @@ do
             end
         end
 
+        local function resolveEnumKeyCode(key)
+            return Enum.KeyCode[key]
+        end
+
         function KeyPicker:SetValue(Data)
             local Key, Mode, Modifiers = Data[1], Data[2], Data[3]
             local IsKeyValid = true
@@ -3811,9 +3664,7 @@ do
             elseif KeyUtil.SpecialKeys[Key] ~= nil then
                 KeyCode = KeyUtil.SpecialKeys[Key]
             else
-                local ok, resolved = pcall(function()
-                    return Enum.KeyCode[Key]
-                end)
+                local ok, resolved = pcall(resolveEnumKeyCode, Key)
                 if ok then
                     KeyCode = resolved
                 else
@@ -7061,6 +6912,34 @@ do
         Options[Idx] = Passthrough
 
         return Passthrough
+    end
+
+    function Funcs:AddToggleWithSlider(Config)
+        local toggleControl = self:AddToggle(Config.ToggleId, {
+            Text = Config.ToggleText,
+            Default = Config.ToggleDefault == true,
+        })
+        if Config.KeyPickerId then
+            toggleControl:AddKeyPicker(Config.KeyPickerId, {
+                Default = Config.KeyPickerDefault or "None",
+                SyncToggleState = Config.SyncToggleState ~= false,
+                Mode = Config.KeyPickerMode or "Toggle",
+                Text = Config.KeyPickerText or Config.ToggleText,
+            })
+        end
+
+        local dependencyBox = self:AddDependencyBox()
+        local sliderControl = dependencyBox:AddSlider(Config.SliderId, {
+            Text = Config.SliderText or Config.ToggleText,
+            Default = Config.Default,
+            Min = Config.Min,
+            Max = Config.Max,
+            Increment = Config.Increment,
+            Rounding = Config.Rounding or 0,
+            Compact = Config.Compact ~= false,
+        })
+        dependencyBox:SetupDependencies({ { Toggles[Config.ToggleId], true } })
+        return toggleControl, sliderControl, dependencyBox
     end
 
     function Funcs:AddDependencyBox()
@@ -10489,7 +10368,13 @@ function Library:CreateWindow(WindowInfo)
             Window:Toggle()
         end, true)
         
-        WindowToggleButton:SetIcon("rbxassetid://140367296032042", ButtonSize)
+        local toggleIcon = WindowInfo.ToggleIcon or WindowInfo.Icon
+        if toggleIcon then
+            local resolvedToggleIcon = if tonumber(toggleIcon)
+                then string.format("rbxassetid://%d", toggleIcon)
+                else toggleIcon
+            WindowToggleButton:SetIcon(resolvedToggleIcon, ButtonSize)
+        end
         
         local IconImage = WindowToggleButton.Button:FindFirstChildWhichIsA("ImageLabel")
         if IconImage then
@@ -10642,107 +10527,6 @@ Library:GiveSignal(UserInputService.WindowFocusReleased:Connect(function()
     Library.IsRobloxFocused = false
 end))
 
-function Library:BuildConfigPanel(settingsTab, saveManager, options)
-    assert(typeof(settingsTab) == "table", "settingsTab must be a tab")
-    assert(type(saveManager) == "table", "saveManager must be a table")
-
-    local panelOptions = type(options) == "table" and options or {}
-    local boxName = panelOptions.Name or "Settings"
-    local boxIcon = panelOptions.Icon or "rbxassetid://95940780435079"
-    local tabName = panelOptions.TabName or ""
-    local tabIcon = panelOptions.TabIcon or "rbxassetid://122811892296432"
-
-    local tabbox = settingsTab:AddRightCollapsibleTabbox(boxName, boxIcon)
-    local tab = tabbox:AddTab(tabName, tabIcon)
-
-    if type(saveManager.BuildManagedConfigSection) == "function" then
-        saveManager:BuildManagedConfigSection(tab, {
-            DeferLoad = panelOptions.DeferLoad == true,
-        })
-    end
-
-    return tabbox, tab
-end
-
-function Library:BuildDefaultSettingsTab(settingsTab, window, saveManager, projectConfig)
-    assert(typeof(settingsTab) == "table", "settingsTab must be a tab")
-
-    local menuTab = settingsTab:AddSingleCollapsibleTab("Left", "Menu", "rbxassetid://121879189012078")
-
-    if not Library.IsMobile then
-        menuTab:AddLabel("Menu"):AddKeyPicker("MenuKeybind", {
-            Default = "U",
-            NoUI = true,
-            Text = "Menu keybind",
-            Modes = { "Toggle", "Hold" },
-            Mode = "Toggle",
-        })
-
-        if window and Options.MenuKeybind and type(window.SetToggleKeybind) == "function" then
-            window:SetToggleKeybind(Options.MenuKeybind)
-        end
-    end
-
-    menuTab:AddToggle("AutoShowUI", {
-        Text = "Show UI",
-        Default = false,
-    })
-
-    if not Library.IsMobile then
-        menuTab:AddToggle("KeybindMenuOpen", {
-            Default = Library.KeybindFrame.Visible,
-            Text = "Key Bind Menu",
-            Callback = function(value)
-                Library.KeybindFrame.Visible = value
-            end,
-        })
-    end
-
-    menuTab:AddDivider()
-    menuTab:AddDropdown("DPIDropdown", {
-        Values = { "50%", "75%", "100%" },
-        Default = Library.IsMobile and "75%" or "100%",
-        Text = "",
-        Callback = function(value)
-            local numericValue = value:gsub("%%", "")
-            Library:SetDPIScale(tonumber(numericValue))
-        end,
-    })
-
-    local unloadHandler = type(projectConfig) == "table" and projectConfig.OnUnload or nil
-    menuTab:AddButton("Unload", function()
-        if type(unloadHandler) == "function" then
-            unloadHandler()
-        else
-            Library:Unload()
-        end
-    end)
-
-    local settingsPanel, settingsPanelTab
-    if type(saveManager) == "table" then
-        if type(projectConfig) == "table" and type(saveManager.ConfigureProject) == "function" then
-            saveManager:ConfigureProject(projectConfig)
-        end
-        settingsPanel, settingsPanelTab = Library:BuildConfigPanel(settingsTab, saveManager, {
-            DeferLoad = type(projectConfig) == "table" and projectConfig.DeferLoad == true or false,
-        })
-    end
-
-    if window and Toggles.AutoShowUI and Toggles.AutoShowUI.Value == true and type(window.Show) == "function" then
-        if window.Ready == false then
-            window._PendingAutoShow = true
-        else
-            Library:TaskDefer(function()
-                if not window.Destroyed and not window.Visible then
-                    window:Show()
-                end
-            end)
-        end
-    end
-
-    return menuTab, settingsPanel, settingsPanelTab
-end
-
 function Library:WaitForUIReady(TimeoutSeconds)
     for _, window in Library.Windows do
         if type(window) == "table" and not window.Destroyed and type(window.WaitUntilReady) == "function" then
@@ -10752,5 +10536,4 @@ function Library:WaitForUIReady(TimeoutSeconds)
 end
 
 getgenv().Library = Library
-getgenv().MidgardLibrary = Library
 return Library
