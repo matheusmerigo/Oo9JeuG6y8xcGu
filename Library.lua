@@ -12,6 +12,7 @@ local Teams: Teams = cloneref(game:GetService("Teams"))
 local TweenService: TweenService = cloneref(game:GetService("TweenService"))
 local VirtualUser: VirtualUser = cloneref(game:GetService("VirtualUser"))
 local HttpService: HttpService = cloneref(game:GetService("HttpService"))
+local ContentProvider: ContentProvider = cloneref(game:GetService("ContentProvider"))
 local UnpackFn = table.unpack or unpack
 local TextBoundsParams = Instance.new("GetTextBoundsParams")
 TextBoundsParams.RichText = true
@@ -1633,47 +1634,47 @@ function Library:FormatStatusText()
     return table.concat(lines, "\n")
 end
 
-local function upsertActiveFeatureStatus(name, payload, isPatch)
-    local entry
+local function upsertActiveFeatureStatus(featureName, statusPayload, isPatch)
+    local activeEntry
     for _, item in Library.ActiveFeatures do
-        if item.Name == name then
-            entry = item
+        if item.Name == featureName then
+            activeEntry = item
             break
         end
     end
-    if not entry then
-        entry = { Name = name, Status = nil }
-        table.insert(Library.ActiveFeatures, entry)
+    if not activeEntry then
+        activeEntry = { Name = featureName, Status = nil }
+        table.insert(Library.ActiveFeatures, activeEntry)
     end
-    if payload == nil then
-        return entry
+    if statusPayload == nil then
+        return activeEntry
     end
-    if isPatch and type(entry.Status) == "table" then
-        for k, v in payload do
-            entry.Status[k] = v
+    if isPatch and type(activeEntry.Status) == "table" then
+        for key, value in statusPayload do
+            activeEntry.Status[key] = value
         end
     else
-        entry.Status = table.clone(payload)
+        activeEntry.Status = table.clone(statusPayload)
     end
-    return entry
+    return activeEntry
 end
 
-local function removeActiveFeatureStatus(name)
-    for idx = #Library.ActiveFeatures, 1, -1 do
-        if Library.ActiveFeatures[idx].Name == name then
-            table.remove(Library.ActiveFeatures, idx)
+local function removeActiveFeatureStatus(featureName)
+    for index = #Library.ActiveFeatures, 1, -1 do
+        if Library.ActiveFeatures[index].Name == featureName then
+            table.remove(Library.ActiveFeatures, index)
         end
     end
 
-    if Library.StatusState and Library.StatusState.Task == name then
-        for idx = #Library.ActiveFeatures, 1, -1 do
-            local candidate = Library.ActiveFeatures[idx]
-            if type(candidate.Status) == "table" then
-                Library:SetStatus(candidate.Status)
+    if Library.StatusState and Library.StatusState.Task == featureName then
+        for index = #Library.ActiveFeatures, 1, -1 do
+            local candidateEntry = Library.ActiveFeatures[index]
+            if type(candidateEntry.Status) == "table" then
+                Library:SetStatus(candidateEntry.Status)
                 return
             end
         end
-        Library:ClearStatus(name)
+        Library:ClearStatus(featureName)
     end
 end
 
@@ -10487,9 +10488,7 @@ function Library:CreateWindow(WindowInfo)
         Window:SetSidebarWidth(WindowInfo.SidebarCompactWidth)
     end
     if WindowInfo.AutoShow then
-        task.defer(function()
-            Window:Show()
-        end)
+        Window._PendingAutoShow = true
     end
 
     local ShouldShowToggle = WindowInfo.ShowToggleButton
@@ -10517,7 +10516,67 @@ function Library:CreateWindow(WindowInfo)
 
         WindowToggleButton.Button.AnchorPoint = Vector2.new(0, 1)
         WindowToggleButton.Button.Position = UDim2.new(0, 10, 1, -10)
+        WindowToggleButton.Button.Visible = false
     end
+
+    Window.Ready = false
+    local isReadyCompleted = false
+    local readyFallbackThread = nil
+    local function markWindowReady()
+        if isReadyCompleted or Window.Destroyed or Library.Unloaded then
+            return
+        end
+        isReadyCompleted = true
+        Window.Ready = true
+
+        if typeof(readyFallbackThread) == "thread" and readyFallbackThread ~= coroutine.running() and coroutine.status(readyFallbackThread) ~= "dead" then
+            pcall(task.cancel, readyFallbackThread)
+        end
+        readyFallbackThread = nil
+
+        if WindowToggleButton and WindowToggleButton.Button and WindowToggleButton.Button.Parent then
+            WindowToggleButton.Button.Visible = true
+        end
+
+        if (Window._PendingAutoShow or (Toggles.AutoShowUI and Toggles.AutoShowUI.Value == true)) and not Window.Visible then
+            Window:Show()
+        end
+    end
+
+    function Window:WaitUntilReady(maxWaitSeconds)
+        if isReadyCompleted or Window.Destroyed or Library.Unloaded then
+            return
+        end
+
+        local timeoutSeconds = tonumber(maxWaitSeconds) or 2
+        local imageAssets = {}
+        if ScreenGui and ScreenGui.Parent then
+            for _, descendant in ScreenGui:GetDescendants() do
+                if (descendant:IsA("ImageLabel") or descendant:IsA("ImageButton")) and type(descendant.Image) == "string" and descendant.Image ~= "" then
+                    table.insert(imageAssets, descendant)
+                end
+            end
+        end
+
+        if #imageAssets > 0 then
+            local isPreloadFinished = false
+            Library:TaskSpawn(function()
+                pcall(function()
+                    ContentProvider:PreloadAsync(imageAssets)
+                end)
+                isPreloadFinished = true
+            end)
+
+            local deadline = os.clock() + timeoutSeconds
+            while not isPreloadFinished and os.clock() < deadline and not Window.Destroyed and not Library.Unloaded do
+                task.wait(0.05)
+            end
+        end
+
+        markWindowReady()
+    end
+
+    readyFallbackThread = task.delay(2, markWindowReady)
 
     -- Build
     SearchBox:GetPropertyChangedSignal("Text"):Connect(function()
@@ -10538,15 +10597,6 @@ function Library:CreateWindow(WindowInfo)
             end
         end
         return tabs
-    end
-
-    if WindowInfo.Footer == "" then
-        Library:TaskSpawn(function()
-            local gameName = Library:GetGameName()
-            if type(gameName) == "string" and gameName ~= "" and not Window.Destroyed and WindowInfo.Footer == "" then
-                Window:SetFooter(gameName)
-            end
-        end)
     end
 
     return Window
@@ -10625,16 +10675,18 @@ function Library:BuildConfigPanel(settingsTab, saveManager, options)
     local tab = tabbox:AddTab(tabName, tabIcon)
 
     if type(saveManager.BuildManagedConfigSection) == "function" then
-        saveManager:BuildManagedConfigSection(tab)
+        saveManager:BuildManagedConfigSection(tab, {
+            DeferLoad = panelOptions.DeferLoad == true,
+        })
     end
 
     return tabbox, tab
 end
 
-function Library:BuildDefaultSettingsTab(SettingsTab, Window, SaveManager, ProjectConfig)
-    assert(typeof(SettingsTab) == "table", "SettingsTab must be a tab")
+function Library:BuildDefaultSettingsTab(settingsTab, window, saveManager, projectConfig)
+    assert(typeof(settingsTab) == "table", "settingsTab must be a tab")
 
-    local menuTab = SettingsTab:AddSingleCollapsibleTab("Left", "Menu", "rbxassetid://121879189012078")
+    local menuTab = settingsTab:AddSingleCollapsibleTab("Left", "Menu", "rbxassetid://121879189012078")
 
     if not Library.IsMobile then
         menuTab:AddLabel("Menu"):AddKeyPicker("MenuKeybind", {
@@ -10645,8 +10697,8 @@ function Library:BuildDefaultSettingsTab(SettingsTab, Window, SaveManager, Proje
             Mode = "Toggle",
         })
 
-        if Window and Options.MenuKeybind and type(Window.SetToggleKeybind) == "function" then
-            Window:SetToggleKeybind(Options.MenuKeybind)
+        if window and Options.MenuKeybind and type(window.SetToggleKeybind) == "function" then
+            window:SetToggleKeybind(Options.MenuKeybind)
         end
     end
 
@@ -10670,13 +10722,13 @@ function Library:BuildDefaultSettingsTab(SettingsTab, Window, SaveManager, Proje
         Values = { "50%", "75%", "100%" },
         Default = Library.IsMobile and "75%" or "100%",
         Text = "",
-        Callback = function(Value)
-            Value = Value:gsub("%%", "")
-            Library:SetDPIScale(tonumber(Value))
+        Callback = function(value)
+            local numericValue = value:gsub("%%", "")
+            Library:SetDPIScale(tonumber(numericValue))
         end,
     })
 
-    local unloadHandler = type(ProjectConfig) == "table" and ProjectConfig.OnUnload or nil
+    local unloadHandler = type(projectConfig) == "table" and projectConfig.OnUnload or nil
     menuTab:AddButton("Unload", function()
         if type(unloadHandler) == "function" then
             unloadHandler()
@@ -10686,22 +10738,36 @@ function Library:BuildDefaultSettingsTab(SettingsTab, Window, SaveManager, Proje
     end)
 
     local settingsPanel, settingsPanelTab
-    if type(SaveManager) == "table" then
-        if type(ProjectConfig) == "table" and type(SaveManager.ConfigureProject) == "function" then
-            SaveManager:ConfigureProject(ProjectConfig)
+    if type(saveManager) == "table" then
+        if type(projectConfig) == "table" and type(saveManager.ConfigureProject) == "function" then
+            saveManager:ConfigureProject(projectConfig)
         end
-        settingsPanel, settingsPanelTab = Library:BuildConfigPanel(SettingsTab, SaveManager)
+        settingsPanel, settingsPanelTab = Library:BuildConfigPanel(settingsTab, saveManager, {
+            DeferLoad = type(projectConfig) == "table" and projectConfig.DeferLoad == true or false,
+        })
     end
 
-    if Window and Toggles.AutoShowUI and Toggles.AutoShowUI.Value == true and type(Window.Show) == "function" then
-        Library:TaskDefer(function()
-            if not Window.Destroyed and not Window.Visible then
-                Window:Show()
-            end
-        end)
+    if window and Toggles.AutoShowUI and Toggles.AutoShowUI.Value == true and type(window.Show) == "function" then
+        if window.Ready == false then
+            window._PendingAutoShow = true
+        else
+            Library:TaskDefer(function()
+                if not window.Destroyed and not window.Visible then
+                    window:Show()
+                end
+            end)
+        end
     end
 
     return menuTab, settingsPanel, settingsPanelTab
+end
+
+function Library:WaitForUIReady(TimeoutSeconds)
+    for _, window in Library.Windows do
+        if type(window) == "table" and not window.Destroyed and type(window.WaitUntilReady) == "function" then
+            window:WaitUntilReady(TimeoutSeconds)
+        end
+    end
 end
 
 getgenv().Library = Library
