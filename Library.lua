@@ -10409,7 +10409,14 @@ function Library:CreateWindow(WindowInfo)
             WindowToggleButton.Button.Visible = true
         end
 
-        if (Window._PendingAutoShow or (Toggles.AutoShowUI and Toggles.AutoShowUI.Value == true)) and not Window.Visible then
+        if Window._PendingAutoShow and not Window.Visible then
+            Window:Show()
+        end
+    end
+
+    function Window:SetAutoShow(enabled)
+        Window._PendingAutoShow = enabled == true
+        if Window._PendingAutoShow and isReadyCompleted and not Window.Destroyed and not Library.Unloaded and not Window.Visible then
             Window:Show()
         end
     end
