@@ -115,6 +115,7 @@ local Library = {
     Throttles = {},
     SignalGroups = {},
     ActiveLoops = {},
+    ActiveFeatures = {},
     Signals = {},
     UnloadSignals = {},
     AntiAFKState = {
@@ -1632,6 +1633,50 @@ function Library:FormatStatusText()
     return table.concat(lines, "\n")
 end
 
+local function upsertActiveFeatureStatus(name, payload, isPatch)
+    local entry
+    for _, item in Library.ActiveFeatures do
+        if item.Name == name then
+            entry = item
+            break
+        end
+    end
+    if not entry then
+        entry = { Name = name, Status = nil }
+        table.insert(Library.ActiveFeatures, entry)
+    end
+    if payload == nil then
+        return entry
+    end
+    if isPatch and type(entry.Status) == "table" then
+        for k, v in payload do
+            entry.Status[k] = v
+        end
+    else
+        entry.Status = table.clone(payload)
+    end
+    return entry
+end
+
+local function removeActiveFeatureStatus(name)
+    for idx = #Library.ActiveFeatures, 1, -1 do
+        if Library.ActiveFeatures[idx].Name == name then
+            table.remove(Library.ActiveFeatures, idx)
+        end
+    end
+
+    if Library.StatusState and Library.StatusState.Task == name then
+        for idx = #Library.ActiveFeatures, 1, -1 do
+            local candidate = Library.ActiveFeatures[idx]
+            if type(candidate.Status) == "table" then
+                Library:SetStatus(candidate.Status)
+                return
+            end
+        end
+        Library:ClearStatus(name)
+    end
+end
+
 function Library:RegisterFeature(Config)
     assert(type(Config) == "table" and type(Config.Name) == "string" and Config.Name ~= "", "Feature Name required")
 
@@ -1662,11 +1707,16 @@ function Library:RegisterFeature(Config)
                 if not isTokenActive() then
                     return
                 end
+                local payload
                 if type(info) == "string" then
-                    Library:SetStatus({ Task = name, State = "Running", Detail = info })
+                    payload = { Task = name, State = "Running", Detail = info }
                 elseif type(info) == "table" then
-                    local payload = table.clone(info)
+                    payload = table.clone(info)
                     payload.Task = payload.Task or name
+                    payload.State = payload.State or "Running"
+                end
+                if payload then
+                    upsertActiveFeatureStatus(name, payload, false)
                     Library:SetStatus(payload)
                 end
             end,
@@ -1678,6 +1728,7 @@ function Library:RegisterFeature(Config)
                 if Library.StatusState.Task == "Idle" and not payload.Task then
                     payload.Task = name
                 end
+                upsertActiveFeatureStatus(name, payload, true)
                 Library:UpdateStatus(payload)
             end,
             ClearStatus = function()
@@ -1716,7 +1767,7 @@ function Library:RegisterFeature(Config)
                 Library:WarnAsyncThrottled("FeatureStop:" .. name, err)
             end
         end
-        Library:ClearStatus(name)
+        removeActiveFeatureStatus(name)
     end
 
     local function enable()
@@ -1725,6 +1776,22 @@ function Library:RegisterFeature(Config)
         currentToken += 1
         active = true
         local ctx = makeContext(currentToken)
+        upsertActiveFeatureStatus(name, nil, false)
+        if Config.Status ~= nil then
+            local statusVal = Config.Status
+            if type(statusVal) == "function" then
+                local ok, res = xpcall(statusVal, debug.traceback, ctx)
+                if ok and res ~= nil then
+                    ctx.SetStatus(res)
+                elseif not ok then
+                    Library:WarnAsyncThrottled("FeatureStatus:" .. name, res)
+                end
+            else
+                ctx.SetStatus(statusVal)
+            end
+        elseif Config.AutoStatus == true then
+            ctx.SetStatus({ Task = name, State = "Running", Detail = name })
+        end
         if type(Config.Start) == "function" then
             local ok, err = xpcall(Config.Start, debug.traceback, ctx)
             if not ok then
@@ -3266,6 +3333,7 @@ function Library:Unload()
     table.clear(Library.Notifications)
     table.clear(Library.Dialogues)
     table.clear(Library.StatusPanels)
+    table.clear(Library.ActiveFeatures)
     table.clear(Library.Windows)
     table.clear(Library.Throttles)
     FeatureUtil.ThrottleCount = 0
