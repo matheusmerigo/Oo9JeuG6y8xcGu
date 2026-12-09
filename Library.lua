@@ -223,7 +223,6 @@ local Templates = {
     -- Library
     Window = {
         Title = "Midgard",
-        Footer = "",
         Position = UDim2.fromOffset(6, 6),
         Size = UDim2.fromOffset(600, 520),
         IconSize = UDim2.fromOffset(30, 30),
@@ -1265,46 +1264,6 @@ function Library:HttpRequest(Options)
         return false, "Missing HTTP request function"
     end
     return pcall(requestFn, Options)
-end
-
-function Library:GetGameName()
-    if type(Library._GameName) == "string" and Library._GameName ~= "" then
-        return Library._GameName
-    end
-
-    local gameId = game.GameId
-    if type(gameId) ~= "number" or gameId == 0 then
-        return ""
-    end
-
-    local url = "https://games.roblox.com/v1/games?universeIds=" .. tostring(gameId)
-    local body = nil
-
-    if type(Library:GetHttpRequestFunction()) == "function" then
-        local ok, response = Library:HttpRequest({
-            Url = url,
-            Method = "GET",
-        })
-        if ok and type(response) == "table" and response.Success ~= false and type(response.Body) == "string" then
-            body = response.Body
-        end
-    else
-        local ok, fetched = pcall(game.HttpGet, game, url)
-        if ok and type(fetched) == "string" then
-            body = fetched
-        end
-    end
-
-    if type(body) == "string" and body ~= "" then
-        local decodeOk, decoded = pcall(HttpService.JSONDecode, HttpService, body)
-        local entry = decodeOk and type(decoded) == "table" and type(decoded.data) == "table" and decoded.data[1]
-        if type(entry) == "table" and type(entry.name) == "string" and entry.name ~= "" then
-            Library._GameName = entry.name
-            return entry.name
-        end
-    end
-
-    return ""
 end
 
 function Library:CreateNamedTaskLoop(Name, Func, ...)
@@ -10159,12 +10118,6 @@ function Library:CreateWindow(WindowInfo)
             BackgroundImage.Image = Image
             WindowInfo.BackgroundImage = Image
         end
-    end
-
-    function Window:SetFooter(footer: string)
-        assert(typeof(footer) == "string", "Expected string for footer got: " .. typeof(footer))
-
-        WindowInfo.Footer = footer
     end
 
     local WindowToggleButton
