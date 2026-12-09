@@ -457,21 +457,43 @@ end
 local Helpers = {}
 
 function Helpers.WaitForEvent(Event, Timeout)
-    local Fired = false
-    local Connection = Event:Connect(function()
-        Fired = true
+    local thread = coroutine.running()
+    local resolved = false
+    local didFireResult = false
+    local connection
+    local timeoutThread
+
+    local function finish(didFire)
+        if resolved then
+            return
+        end
+        resolved = true
+        didFireResult = didFire
+        if connection then
+            connection:Disconnect()
+            connection = nil
+        end
+        if timeoutThread and timeoutThread ~= coroutine.running() and coroutine.status(timeoutThread) ~= "dead" then
+            pcall(task.cancel, timeoutThread)
+        end
+        timeoutThread = nil
+        if thread and coroutine.status(thread) == "suspended" then
+            task.spawn(thread, didFire)
+        end
+    end
+
+    connection = Event:Connect(function()
+        finish(true)
     end)
-
-    local Start = os.clock()
-    while not Fired and (os.clock() - Start) < (Timeout or 5) do
-        task.wait()
+    if resolved then
+        return didFireResult
+    end
+    timeoutThread = task.delay(Timeout or 5, finish, false)
+    if resolved then
+        return didFireResult
     end
 
-    if Connection then
-        Connection:Disconnect()
-    end
-
-    return Fired
+    return coroutine.yield()
 end
 
 function Helpers.DeferredResize(Target, ...)
@@ -7282,7 +7304,7 @@ do
         local strokeOrigTransparency = setmetatable({}, { __mode = "k" })
 
         local function cancelStrokeTweens()
-            for _, tw in ipairs(strokeTweens) do
+            for _, tw in strokeTweens do
                 tw:Cancel()
             end
             table.clear(strokeTweens)
@@ -7291,7 +7313,7 @@ do
         local function fadeInnerStrokes(targetVisible: boolean, duration: number)
             cancelStrokeTweens()
             local info = TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-            for _, desc in ipairs(Container:GetDescendants()) do
+            for _, desc in Container:GetDescendants() do
                 if desc:IsA("UIStroke") then
                     if strokeOrigTransparency[desc] == nil then
                         strokeOrigTransparency[desc] = desc.Transparency
@@ -7358,7 +7380,7 @@ do
                             DividerLine.Visible = false
                         end
                         cancelStrokeTweens()
-                        for desc, origT in pairs(strokeOrigTransparency) do
+                        for desc, origT in strokeOrigTransparency do
                             if desc and desc.Parent then
                                 desc.Transparency = origT
                             end
@@ -8840,7 +8862,7 @@ function WindowBuilders.AttachTabBuilders(Window, Refs)
                 StartCollapsed = StartCollapsed,
             })
             local innerTabs = {}
-            for _, spec in ipairs(InnerSpecs or {}) do
+            for _, spec in InnerSpecs or {} do
                 innerTabs[spec.Key] = tb:AddTab(spec.Title or "", spec.Asset or AssetId)
             end
             return innerTabs, tb
@@ -8848,9 +8870,9 @@ function WindowBuilders.AttachTabBuilders(Window, Refs)
 
         function Tab:AddCollapseLayout(Layout)
             local result = { Left = {}, Right = {} }
-            for _, side in ipairs({ "Left", "Right" }) do
+            for _, side in { "Left", "Right" } do
                 local sideIdx = side == "Left" and 1 or 2
-                for _, spec in ipairs((Layout and Layout[side]) or {}) do
+                for _, spec in (Layout and Layout[side]) or {} do
                     if spec.When ~= false then
                         local tb = Tab:AddCollapsibleTabbox({
                             Side = sideIdx,
@@ -10544,7 +10566,7 @@ function Library:CreateWindow(WindowInfo)
 
     function Window:AddTabs(Specs)
         local tabs = {}
-        for _, spec in ipairs(Specs or {}) do
+        for _, spec in Specs or {} do
             if spec.Bottom then
                 tabs[spec.Key] = Window:AddTab({
                     Name = spec.Title or spec.Key,
@@ -10625,7 +10647,7 @@ function Library:BuildConfigPanel(settingsTab, saveManager, options)
     assert(type(saveManager) == "table", "saveManager must be a table")
 
     local panelOptions = type(options) == "table" and options or {}
-    local boxName = panelOptions.Name or "Setting"
+    local boxName = panelOptions.Name or "Settings"
     local boxIcon = panelOptions.Icon or "rbxassetid://95940780435079"
     local tabName = panelOptions.TabName or ""
     local tabIcon = panelOptions.TabIcon or "rbxassetid://122811892296432"
